@@ -2,6 +2,7 @@
 
 #include <GfxRenderer.h>
 #include <HalClock.h>
+#include <HalStorage.h>
 #include <I18n.h>
 #include <Logging.h>
 #include <TrustedTime.h>
@@ -13,6 +14,7 @@
 #include "CrossPointSettings.h"
 #include "MappedInputManager.h"
 #include "WifiCredentialStore.h"
+#include "WifiEnvParser.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -115,7 +117,7 @@ void WifiSelectionActivity::onEnter() {
   manualNetworkListRequested = false;
   autoAttemptedSsids.clear();
   const size_t savedCredentialCount = WIFI_STORE.getCredentialCount();
-  autoAttemptedSsids.reserve(savedCredentialCount);
+  autoAttemptedSsids.reserve(savedCredentialCount + 1);
 
   // Read the hardware-derived station MAC directly. WiFi.macAddress() depends
   // on the STA netif already existing, but this screen is entered while WiFi
@@ -141,6 +143,20 @@ void WifiSelectionActivity::onEnter() {
 
   // Trigger first update to show scanning message
   requestUpdate();
+
+  // A user-supplied SD configuration takes priority without changing stored credentials.
+  {
+    std::string contents;
+    WifiEnvCredentials env;
+    bool valid = false;
+    {
+      RenderLock lock(*this);
+      if (Storage.readFileToString("WIFI", "/wifi.env", 512, contents)) {
+        valid = parseWifiEnv(contents, env);
+      }
+    }
+    if (valid && tryAutoConnectCredential({env.ssid, env.password})) return;
+  }
 
   // Attempt to auto-connect to known networks. Try the last successful
   // network first for speed, then scan and try any visible saved networks by
@@ -426,6 +442,13 @@ bool WifiSelectionActivity::tryNextSavedNetworkFromScan() {
 void WifiSelectionActivity::handleAutoConnectFailure() {
   LOG_DBG("WIFI", "Saved network failed: %s", selectedSSID.c_str());
   WiFi.disconnect();
+
+  // Settings entry suppresses saved-network auto-connect; after an explicit
+  // wifi.env attempt fails, leave the user at the manual network list.
+  if (!allowAutoConnect) {
+    startWifiScan(false);
+    return;
+  }
 
   if (!networks.empty()) {
     if (tryNextSavedNetworkFromScan()) {

@@ -22,6 +22,7 @@ build
 /.venv
 *.local*
 *.cpfont
+/wifi.env
 lib/EpdFont/scripts/downloaded_fonts/
 lib/EpdFont/scripts/instanced_fonts/
 lib/EpdFont/scripts/output/
