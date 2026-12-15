@@ -6,6 +6,7 @@ on:
       - 'site/**'
       - '.github/workflows/deploy-website.yml'
   workflow_dispatch:
+  workflow_dispatch:
 permissions:
   contents: read
   pages: write
