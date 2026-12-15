@@ -1,6 +1,12 @@
 # CrossPoint Reader agent guide
 
+This fork is maintained for the **Xteink X3**. Its Simplified Chinese and Japanese UI translations are complete (683 strings each). The firmware keeps CJK fonts on the SD card; X3 users must install/select an appropriate CJK font for the UI fallback. Keep X3's ESP32-C3 resource limits in mind.
+
 CrossPoint Reader is open-source e-reader firmware for Xteink and other FreeInk-supported devices. Its mission is a lightweight, high-performance reading experience focused on EPUB rendering. The X3/X4's ESP32-C3 remains the resource baseline: roughly 380 KB usable RAM, no PSRAM, and a single framebuffer sized for the selected panel. Other board profiles have different CPUs, display sizes, input, and memory capabilities; check the selected profile before assuming them.
+
+## Our target device
+
+This fork is intended for the **Xteink X3**. Prioritize X3 compatibility and its ESP32-C3 hardware constraints when developing, building, and validating changes. Select the X3-compatible firmware target and verify it before any flashing; do not assume builds for other devices are interchangeable.
 
 ## FreeInk SDK
 

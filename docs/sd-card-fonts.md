@@ -124,6 +124,17 @@ replacement boxes even though the book itself renders fine.** Any missing UI
 size keeps showing boxes for that script at that size. Direct TTF/OTF/TTC
 families use the same file at all three UI sizes.
 
+The X3 does not embed CJK glyphs in its built-in UI fonts. Install a CJK
+family such as Noto Sans CJK SC or Noto Sans CJK JP from **Settings > Reader >
+Manage Fonts** over Wi-Fi, then select it under **Settings > Reader > Font
+Family**. Leave **Settings > Display > UI Font** set to **Default**. CrossPoint
+uses that selected SD-card reader font as a size-matched UI fallback (including
+the language picker); Latin text keeps the built-in UI font. The fallback needs
+the 8, 10, and 12 pt variants, which the font catalog supplies. On the first
+setup, choose the font while the menus are still in English, then choose
+简体中文 or 日本語 under **Settings > System > Language**. This keeps the CJK
+glyph data on the SD card and avoids adding megabytes of fonts to the X3 firmware.
+
 These UI sizes only take effect if the reader-size font also matches one of
 CrossPoint's built-in fallback-detection codepoints — see `kFallbackProbes` in
 `src/SdCardFontSystem.cpp` for the current list, plus one probe per Indic
