@@ -6,6 +6,7 @@
 #include <GfxRenderer.h>
 #include <HalMemory.h>
 #include <HalStorage.h>
+#include <I18n.h>
 #include <IndicScripts.h>
 #include <Logging.h>
 #include <Memory.h>
@@ -18,6 +19,7 @@
 #include <iterator>
 
 #include "BookFontSystem.h"
+#include "CjkUiFontIds.h"
 #include "CrossPointSettings.h"
 #include "ReaderFontSizes.h"
 #include "fontIds.h"
@@ -153,10 +155,12 @@ constexpr UiFontSize kUiFontSizes[] = {
 }  // namespace
 
 void SdCardFontSystem::begin(GfxRenderer& renderer, const EpdFontFamily& small, const EpdFontFamily& ui10,
-                             const EpdFontFamily& ui12) {
+                             const EpdFontFamily& ui12, const CjkUiFallbacks* cjkUiFallbacks) {
   builtinUiFonts_[0] = &small;
   builtinUiFonts_[1] = &ui10;
   builtinUiFonts_[2] = &ui12;
+  cjkUiFallbacks_ = cjkUiFallbacks;
+  selectLanguageUiFallbacks();
   refreshRegistry();
   renderer_ = &renderer;
   cpfontVariants_.reserve(MAX_CPFONT_VARIANTS);
@@ -386,7 +390,46 @@ void SdCardFontSystem::ensureReaderFontLoaded(GfxRenderer& renderer, const bool 
   }
 }
 
+void SdCardFontSystem::selectLanguageUiFallbacks() {
+  activeCjkUiFallbacks_ = nullptr;
+  if (!cjkUiFallbacks_) return;
+
+  switch (I18N.getLanguage()) {
+    case Language::ZH:
+      activeCjkUiFallbacks_ = &cjkUiFallbacks_->simplifiedChinese;
+      break;
+    case Language::JA:
+      activeCjkUiFallbacks_ = &cjkUiFallbacks_->japanese;
+      break;
+    default:
+      break;
+  }
+
+  if (!activeCjkUiFallbacks_) return;
+  for (size_t i = 0; i < std::size(kUiFontSizes); ++i) {
+    if (activeCjkUiFallbacks_->families[i]) {
+      activeCjkUiFallbacks_->families[i]->setGlyphFallback(builtinUiFonts_[i], /*omitMissing=*/false);
+    }
+  }
+}
+
+const EpdFontFamily* SdCardFontSystem::cjkFallbackFamily(const size_t index) const {
+  return activeCjkUiFallbacks_ && index < std::size(kUiFontSizes) ? activeCjkUiFallbacks_->families[index] : nullptr;
+}
+
+void SdCardFontSystem::setupBuiltinUiFallbacks(GfxRenderer& renderer) {
+  if (!activeCjkUiFallbacks_) return;
+  for (size_t i = 0; i < std::size(kUiFontSizes); ++i) {
+    const int fallbackId = activeCjkUiFallbacks_->fontIds[i];
+    if (fallbackId != 0 && renderer.getFontMap().count(fallbackId) != 0) {
+      renderer.setGlyphFallbackFont(fallbackId, kUiFontSizes[i].fontId);
+      renderer.setFallbackFont(kUiFontSizes[i].fontId, fallbackId);
+    }
+  }
+}
+
 void SdCardFontSystem::setupUiFallbacks(GfxRenderer& renderer) {
+  setupBuiltinUiFallbacks(renderer);
   const std::string& familyName = manager_.currentFamilyName();
   if (familyName.empty() || activeUiFontName_[0] != '\0') return;
 
@@ -438,7 +481,9 @@ void SdCardFontSystem::setupUiFallbacks(GfxRenderer& renderer) {
     const auto& ui = kUiFontSizes[i];
     // Use the persisted CSS variant id so UI and reader text share one prewarm set.
     const int id = variantFontId(manager_.getFontId(familyName), ui.pointSize);
-    const int sdFontId = manager_.loadFamilyExtraSize(*family, renderer, ui.pointSize, id);
+    const EpdFontFamily* glyphFallback = cjkFallbackFamily(i);
+    if (!glyphFallback) glyphFallback = builtinUiFonts_[i];
+    const int sdFontId = manager_.loadFamilyExtraSize(*family, renderer, ui.pointSize, id, glyphFallback);
     if (sdFontId != 0) {
       cpfontUiIds_[i] = sdFontId;
       renderer.setFallbackFont(ui.fontId, sdFontId);
@@ -505,7 +550,9 @@ bool SdCardFontSystem::loadUiCpfonts(const SdCardFontFamilyInfo& family, GfxRend
   for (size_t i = 0; i < std::size(kUiFontSizes); ++i) {
     const auto& ui = kUiFontSizes[i];
     renderer.removeFont(ui.fontId);
-    if (!uiCpfonts_.loadFamilyVariant(family, renderer, ui.pointSize, ui.fontId, builtinUiFonts_[i])) return false;
+    const EpdFontFamily* glyphFallback = cjkFallbackFamily(i);
+    if (!glyphFallback) glyphFallback = builtinUiFonts_[i];
+    if (!uiCpfonts_.loadFamilyVariant(family, renderer, ui.pointSize, ui.fontId, glyphFallback)) return false;
     if (HalMemory::getInternalHeap().freeBytes < kMinInternalFree) {
       LOG_ERR("SDFS", "Not enough internal heap for the UI bitmap font");
       return false;
@@ -515,6 +562,7 @@ bool SdCardFontSystem::loadUiCpfonts(const SdCardFontFamilyInfo& family, GfxRend
 }
 
 bool SdCardFontSystem::applyUiFont(GfxRenderer& renderer, const char* want) {
+  selectLanguageUiFallbacks();
 #if CROSSPOINT_VECTOR_FONTS
   unloadUiTtf(renderer);
   uiTtfFailed_.store(false, std::memory_order_relaxed);
@@ -551,6 +599,8 @@ bool SdCardFontSystem::applyUiFont(GfxRenderer& renderer, const char* want) {
     uiCpfonts_.unloadAll(renderer);
   }
   restoreBuiltinUiFonts(renderer);
+  renderer.clearFallbackFonts();
+  setupBuiltinUiFallbacks(renderer);
   setupUiFallbacks(renderer);
 #if CROSSPOINT_VECTOR_FONTS
   setupTtfUiFallbacks(renderer);

@@ -82,6 +82,7 @@ add_subdirectory(book_metadata_cache)
 add_subdirectory(home_button)
 add_subdirectory(button_press_navigation)
 add_subdirectory(wifi_env_parser)
+add_subdirectory(cjk_font_policy)
 
 add_subdirectory(inflate_stream)
 add_subdirectory(inflate_reader)

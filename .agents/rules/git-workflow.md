@@ -7,7 +7,7 @@ than assuming `origin` is a fork or that an `upstream` remote exists.
 
 ### Git Operation Rules
 
-- Integration and PR comparisons target `develop`, not `master` or remote HEAD.
+- Integration and publication target `main`. This independent Xteink X3 fork does not sync or merge upstream changes; do not add an upstream remote or use upstream branches as an integration source.
 - Authorization follows [human ownership](../../AGENTS.md#human-ownership).
   Before an explicitly requested push, recheck remotes and use the destination
   specified by the human. Otherwise prefer the personal-fork remote (`fork`
@@ -19,8 +19,7 @@ than assuming `origin` is a fork or that an `upstream` remote exists.
 
 ### Branch Naming Convention
 
-Use `<type>/<short-description>`, where type is `feat`, `fix`, `refactor`,
-`docs`, `test`, `chore`, or `perf`, matching PR title prefixes.
+Use `main` for integration and publication. Use `<type>/<short-description>` for any short-lived feature branch, where type is `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, or `perf`, matching commit title prefixes.
 
 ### Commit Message Format
 

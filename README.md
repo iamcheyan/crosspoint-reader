@@ -1,305 +1,178 @@
-# CrossPoint Reader
+# CrossPoint Reader for Xteink X3
 
-[![Fund contributors](https://img.shields.io/badge/%F0%9F%91%91_Fund_contributors-royalty.dev-BB953A?style=for-the-badge&labelColor=1a1a1a)](https://app.royalty.dev/crosspoint-reader/crosspoint-reader)
+[English](#english) · [简体中文](#简体中文) · [日本語](#日本語)
 
-CrossPoint is open-source e-reader firmware - community-built, fully hackable, free forever. It's maintained by a growing community of developers and readers who believe your device should do what you want - not what a manufacturer decided for you.
+> **Fork status:** this is an independent, Xteink X3-focused fork of CrossPoint Reader. Its primary branch is `main`. It is maintained as its own project and does not synchronise from the upstream project.
 
-### Now running on:
-
-- **ESP32C3-based** Xteink X4 and X3.
-- **ESP32S3-based** Xteink X4Pro and X4Classic, Seeed reTerminal Sticky, M5PaperMono, Metalio E-Ink 4, EEGOREAD A4, Boox Picco and the Waveshare ESP32-S3-ePaper-3.97 dev board.
-- **ESP32C61-based** OnePage Reader
-
-Check [our Devices page](https://crosspointreader.com/devices) for the full list.
-
-![CrossPoint Reader running on Xteink device](./docs/images/cover.jpg)
-
-> If you're planning to buy an Xteink device, consider purchasing an **X3/X4 Developer Edition** through https://crosspointreader.com. CrossPoint receives a small share of each sale, helping fund development costs.
-
-## What can CrossPoint do?
-
-- **Reader engine**: EPUB 2/3 rendering with embedded-style option, image handling, hyphenation, kerning, adaptive table layouts, native CJK ruby annotations, chapter navigation, footnotes, bookmarks, dictionary lookups ([StarDict](docs/dictionary.md)), go-to-percent, auto page turn, orientation control, focus reading, KOReader progress sync and more.
-
-- **Various formats**: native handling for `.epub`, `.xtc/.xtch`, `.txt`, and `.bmp`.
-
-- **Touch reading**: follow EPUB links and look up words in the dictionary on touch-enabled devices.
-
-- **Highlights and clippings**: highlight text in EPUBs and save excerpts as clippings. Use the reader menu on button devices, or hold a word and drag the selection handles on touch devices. Look up selected words or phrases in the dictionary. Enable Sync Clippings to sync saved excerpts through a compatible CrossPoint Sync server. See [Clippings and Highlights](USER_GUIDE.md#53-clippings-and-highlights).
-
-- **Screenshots.**
-
-- **Custom fonts**: install your favorite fonts on the SD card.
-
-- **Tilt page turn (X3 and Sticky)**.
-
-- **Bluetooth page turners**: pair a remote under Settings → Connectivity → Bluetooth Page Turner. Map short and long presses to page turns, chapter navigation, the reader menu, or clipping selection.
-
-- **Display calibration (EEGO A4)**. Open Settings → Display → Calibrate Display. Keep the reader on while it takes three readings. The screen can fade for about 35 seconds. If calibration fails, the reader keeps the previous setting.
-
-- **USB Drive mode (X4Pro)**: access the SD card as USB mass storage.
-
-- **Library workflow**: indexed title/author search, recently-added and alphabetical views, multilingual grouping, folder browser, recent books, and SD-cache management.
-
-- **Wireless workflows**:
-  
-  - File transfer web UI
-  - EPUB Optimizer
-  - Web settings UI/API (edit many device settings from browser)
-  - WebSocket fast uploads
-  - WebDAV handler
-  - AP mode (hotspot) and STA mode (join existing Wi-Fi), both with QR helpers
-  - Calibre wireless connect flow
-  - OPDS browser with saved servers (up to 8), search, pagination, and direct download; hold Back for one second and release in a catalog to return to the main menu
-  - OTA update checks and installs from GitHub releases
-
-- **Customization**: night mode, multiple themes (Classic, Lyra, Lyra Extended, RoundedRaff), sleep screen modes including transparent overlays, front/side button remapping, status bar controls, power-button behavior, refresh cadence, and more.
-
-- **Localization**: 34 UI languages and counting, including CJK font fallback and RTL support.
-
-- **SD card plugins**: install plugins for book catalogs, downloads, and tools in the device's web interface. Enable Plugins under Settings → Connectivity to show them on Home. On-device plugins use existing firmware screens and operations. JavaScript runs in a browser on your phone or computer, and its page must stay open while it works. Plugins follow [CrossPoint's reading-focused scope](SCOPE.md#out-of-scope). See the [plugin guide](docs/sd-plugins.md).
-
-### Coming soon:
-
-- More themes.
-
-- Much more! stay tuned.
+![CrossPoint Reader on Xteink X3](./docs/images/cover.jpg)
 
 ---
 
-## USB-locked devices (Xteink Unlocker)
+## English
 
-Some Xteink units purchased from third-party stores (e.g. AliExpress) ship with USB flashing locked from the factory.
-If your device is locked, you will need to use the **Xteink Unlocker** tool available at
-https://crosspointreader.com/#unlock-tool before you can flash CrossPoint.
+### A focused reader for Xteink X3
 
-**You do not need this tool if you bought your device directly from xteink.com.** Those units are not locked.
+CrossPoint Reader is open-source e-reader firmware maintained for the **Xteink X3**. The X3 uses an ESP32-C3 with 16 MB flash, about 320 KB RAM available to the platform, and no PSRAM. This fork prioritises readable EPUBs, dependable local storage, and features that fit those limits.
 
-**Not sure if your device is locked?** Power it on, connect the USB-C cable, and try flashing via the web flasher first (see
-[Install firmware](#install-firmware) below). If the browser's serial device picker does not show your device, try a different
-USB port or browser before assuming the device is locked. Only reach for the unlocker if the device still doesn't appear.
+- Project site: <https://crosspoint.iamcheyan.com/>
+- Releases: <https://github.com/iamcheyan/crosspoint-reader/releases>
+- Source and issues: <https://github.com/iamcheyan/crosspoint-reader>
 
-> ### ⚠️ WARNING: READ THIS BEFORE USING THE UNLOCKER ⚠️
-> 
-> **The only officially supported firmwares in the unlock tool are CrossPoint and CrossInk.**
-> 
-> Flashing any other firmware on a USB-locked device may **permanently brick the device** or leave it **permanently
-> stuck on that firmware with no recovery path**. Once USB flashing is re-locked, your only way back is via OTA, and if
-> the firmware you flashed doesn't support OTA, **there is no way out**.
+### What this fork supports
 
-## Install firmware
+The exact feature set is defined by each release. Read the release notes for the firmware you install.
 
-### Web installer (recommended)
+- EPUB 2/3, TXT, XTC/XTCH, and BMP reading.
+- Local library, bookmarks, clippings, dictionary lookup, reading progress, and SD-card storage.
+- Wi-Fi file transfer, WebDAV, Calibre wireless connection, OPDS, and OTA update workflows where supported by the release.
+- Custom `.cpfont` families on the SD card, which are the appropriate format for the no-PSRAM X3.
+- Simplified Chinese and Japanese UI translations in the source tree.
 
-1. Connect your device to your computer via USB-C and wake/unlock the device
-2. Go to https://crosspointreader.com/#flash-tools, select your device (X3, X4, Xteink X4Pro, Seeed reTerminal Sticky, or M5PaperMono), and choose an official CrossPoint release.
+### CJK status
 
-### Web installer (specific version)
+Chinese and Japanese translations are complete in source. The compact built-in CJK UI font and automatic download of full CJK reading fonts to the SD card are **under development**. They are not yet a verified device-release feature. Full reading fonts belong on the SD card rather than in the X3 firmware image.
 
-1. Connect your device to your computer via USB-C and wake/unlock the device
-2. Download the firmware file for your device from [Releases](https://github.com/crosspoint-reader/crosspoint-reader/releases), or compile yourself.
-3. Go to https://crosspointreader.com/#flash-tools, select your device, click "Custom .bin" and upload the firmware file.
+### Install and build
 
-### Revert to Official Firmware
-
-To revert to the official firmware, you can also flash the latest official firmware using https://crosspointreader.com/#flash-tools.
-
-### Command line
-
-1. Install [`esptool`](https://github.com/espressif/esptool):
-
-```bash
-pip install esptool
-```
-
-2. Download the firmware file for your device from the [releases page](https://github.com/crosspoint-reader/crosspoint-reader/releases).
-3. Connect your device via USB-C.
-4. Find the device port. On Linux, run `dmesg` after connecting. On macOS:
-
-```bash
-log stream --predicate 'subsystem == "com.apple.iokit"' --info
-```
-
-5. Flash an X3 or X4:
-
-```bash
-esptool.py --chip esp32c3 --port /dev/ttyACM0 --baud 921600 write_flash 0x10000 /path/to/firmware.bin
-```
-
-   Flash an Xteink X4Pro, Seeed reTerminal Sticky, or M5PaperMono:
-
-```bash
-esptool.py --chip esp32s3 --port /dev/ttyACM0 --baud 921600 write_flash 0x10000 /path/to/firmware.bin
-```
-
-### Manual
-
-See [Development quick start](#development-quick-start) below.
-
----
-
-## Custom SD-card fonts
-
-On devices with external RAM enabled in CrossPoint, copy `.ttf`, `.otf`, or `.ttc` files to the SD card and select them as reader fonts. Put one file in `/fonts/` or `/.fonts/`, or put one family's files in a subfolder. See the [SD card font guide](./docs/sd-card-fonts.md) for the folder layout and styles.
-
-On other devices, convert the font to `.cpfont` first. `.cpfont` files also work on devices with external RAM enabled and have better performance. No firmware reflash is needed to add fonts.
-
-To make `.cpfont` files:
-
-1. Go to https://crosspointreader.com/fonts and open the "SD-card font builder" form.
-2. Upload up to four styles (regular, bold, italic, bold-italic), set the family name, point sizes, and Unicode range.
-3. Download the generated `.cpfont` files.
-4. Copy them to your SD card under `/fonts/YourFont/` (or `/.fonts/YourFont/` to hide the folder).
-5. Select the font on the device from the font settings.
-
-Conversion runs the firmware repo's `lib/EpdFont/scripts/fontconvert_sdcard.py` script unmodified, so output matches a local host build.
-
----
-
-## Documentation
-
-- [User Guide](./USER_GUIDE.md)
-- [Web server usage](./docs/webserver.md)
-- [Web server endpoints](./docs/webserver-endpoints.md)
-- [Project scope](./SCOPE.md)
-- [Contributing docs](./docs/contributing/README.md)
-- [Touch and UI development](./docs/contributing/touch-and-ui.md) - how to build new screens on the FreeInkUI activity bases (UiListActivity and friends), plus build envs for the non-Xteink touch devices
-
----
-
-## Development quick start
-
-### Prerequisites
-
-- [pioarduino PlatformIO Core](https://github.com/pioarduino/platformio-core) or [VS Code + pioarduino IDE](https://github.com/pioarduino/pioarduino-vscode-ide)
-- Python 3.8+
-- `clang-format` 21
-- USB-C cable supporting data transfer
-
-### Setup
-
-```bash
-git clone --recursive https://github.com/crosspoint-reader/crosspoint-reader
-cd crosspoint-reader
-
-# if cloned without --recursive:
-git submodule update --init --recursive
-```
-
-### Nix/NixOS
-
-Nix/NixOS users can enter the development shell with either `nix develop` (flakes) or `nix-shell`:
-
-```bash
-nix develop -f nix
-# or
-nix-shell nix
-```
-
-To flash a connected ESP32-C3 device, enable PlatformIO's udev rules in your NixOS configuration:
-
-```nix
-services.udev.packages = with pkgs; [ platformio-core.udev ];
-```
-
-After rebuilding the system configuration, reconnect the device or reload udev rules.
-
-### Build / flash / monitor
-
-```bash
-pio run --target upload
-```
-
-### Contributor pre-PR checks
-
-```bash
-./bin/clang-format-fix
-pio check -e default
-pio run -e default
-```
-
-### Debugging
-
-After flashing the new features, it’s recommended to capture detailed logs from the serial port.
-
-First, make sure all required Python packages are installed:
-
-```python
-python3 -m pip install pyserial colorama matplotlib
-```
-
-After that run the script:
+Use a firmware release when one is available for your X3. For development, clone recursively and use the repository's PlatformIO environment:
 
 ```sh
-# For Linux
-# This was tested on Debian and should work on most Linux systems.
-python3 scripts/debugging_monitor.py
-
-# For macOS
-python3 scripts/debugging_monitor.py /dev/cu.usbmodem2101
+git clone --recursive https://github.com/iamcheyan/crosspoint-reader.git
+cd crosspoint-reader
+.venv/bin/pio run -e default
 ```
 
-Minor adjustments may be required for Windows.
+The default build targets the ESP32-C3 X3 profile. Before flashing a physical device, confirm the board, serial port, recovery path, and the release or local commit being written.
 
----
+Useful checks:
 
-## Internals
-
-CrossPoint Reader is pretty aggressive about caching data down to the SD card to minimise RAM usage. The ESP32-C3 only has ~380KB of usable RAM, so we have to be careful. A lot of the decisions made in the design of the firmware were based on this constraint.
-
-### Data caching
-
-The first time chapters of a book are loaded, they are cached to the SD card. Subsequent loads are served from the
-cache. This cache directory exists at `.crosspoint` on the SD card. The structure is as follows:
-
-```text
-.crosspoint/
-├── epub_<hash>_<size>_<mtime>/ # one directory per book path and source identity
-│   ├── progress.bin     # reading position (chapter, page, etc.)
-│   ├── cover.bmp        # generated cover image
-│   ├── book.bin         # metadata: title, author, spine, TOC
-│   ├── css_rules.cache  # parsed CSS rule cache
-│   ├── img_*            # rendered image cache files
-│   └── sections/        # per-chapter layout cache
-│       ├── 0.bin
-│       ├── 1.bin
-│       └── ...
-├── settings.json        # device settings
-├── state.json           # resume/runtime state
-└── recent.json          # recent books list
+```sh
+./bin/clang-format-fix -g
+ctest --test-dir build/test --output-on-failure
+ctest --test-dir build/unit-tests --output-on-failure
+.venv/bin/pio run -e default
 ```
 
-CrossPoint 2.0.0 stores bookmarks and clippings outside the book cache, so they stay available after an upgrade. The first time CrossPoint uses a book after upgrading, it moves its older `epub_<hash>` cache to the new size-and-date key and keeps the reading position. Chapter layout is rebuilt once. Replacing a book outside CrossPoint selects a new cache when the file size or modification time changes.
+### Fonts and language
 
-To remove old caches, use **Clear Reading Cache** in reader settings. This clears all saved reading positions, but keeps bookmarks and clippings. Do not delete `/.crosspoint` to clear the cache. That folder also holds bookmarks, clippings, and device settings.
+Install published font families from **Settings → Reader → Manage Fonts**, or copy `.cpfont` families to `/fonts/` or `/.fonts/` on the SD card. See [the SD-card font guide](docs/sd-card-fonts.md). The on-device font browser only offers families published in its manifest; it does not make the CJK auto-install workflow a released feature.
 
-For more details on the internal file structures, see the [file formats document](./docs/file-formats.md).
+For an SD-card `wifi.env` setup file, see [docs/wifi.env.example](docs/wifi.env.example). Keep it private: it may contain a network password.
 
----
+### Project direction
 
-## Contributing
-
-Contributions are welcome. If you're new to the codebase, start with the [contributing docs](./docs/contributing/README.md). For things to work on, check the [ideas discussion board](https://github.com/crosspoint-reader/crosspoint-reader/discussions/categories/ideas) — leave a comment before starting so we don't duplicate effort.
-
-Everyone here is a volunteer, so please be respectful and patient. For governance and community expectations, see [GOVERNANCE.md](./GOVERNANCE.md).
+This is an independent fork. Work is evaluated for X3 compatibility, flash/RAM cost, legible reading, and maintainability. Changes must not assume PSRAM. The project does not pull or merge upstream changes as part of its maintenance workflow.
 
 ---
 
-## Community forks
+## 简体中文
 
-One of the best things about open source is that anyone can take the code in a different direction. If you need something outside CrossPoint's [scope](./SCOPE.md), check out the community forks:
+### 为 Xteink X3 保持专注的阅读器
 
-- [CrossInk](https://github.com/uxjulia/CrossInk) — UX focused with minimal reading stats and broader customizations for the reading experience.
+CrossPoint Reader 是面向 **Xteink X3** 维护的开源电子阅读器固件。X3 使用 ESP32-C3、16 MB Flash、约 320 KB 平台可用 RAM，且没有 PSRAM。本 fork 优先保证 EPUB 阅读、本地存储可靠性，以及符合这些硬件限制的功能。
 
-- [papyrix-reader](https://github.com/bigbag/papyrix-reader) — Adds FB2 and MD format support. Actively maintained with Arabic script support. Custom themes.
+- 项目网站：<https://crosspoint.iamcheyan.com/>
+- 发布版本：<https://github.com/iamcheyan/crosspoint-reader/releases>
+- 源码与问题追踪：<https://github.com/iamcheyan/crosspoint-reader>
 
-- [inx](https://github.com/obijuankenobiii/inx) — Completely reimagines the user interface with tabbed navigation.
+### 当前能力
 
-- [Witch(hunt) Reader](https://github.com/jpirnay/witchhunt-reader) — More faithful CSS styling and background work for slightly snappier interaction. Weather information panel. Markdown support.
+具体功能以你安装的每个发布版本为准，请先阅读对应 release notes。
 
-**Note:** Many of these features will make their way into CrossPoint over time. Each project chooses its own priorities and tradeoffs.
+- 支持 EPUB 2/3、TXT、XTC/XTCH 与 BMP。
+- 本地图书馆、书签、摘录、词典查询、阅读进度和 SD 卡存储。
+- 在对应发布版本支持时，提供 Wi-Fi 传书、WebDAV、Calibre 无线连接、OPDS 与 OTA 更新流程。
+- X3 使用适合无 PSRAM 设备的 SD 卡 `.cpfont` 字体 family。
+- 源码已含简体中文与日文 UI 翻译。
 
-Want to build your own device? Be sure to check out the [Silkscreen](https://silkscreenreader.com) project or [OnePage Reader](https://github.com/MoveCall/onepage-reader).
+### 中日文字体状态
+
+简体中文和日文翻译已在源码中完成。精简的 CJK 内置 UI 字体，以及将完整 CJK 阅读字体自动下载到 SD 卡的流程仍在**开发中**，尚不是已经过真机验证的正式发布功能。完整阅读字体应放在 SD 卡，而不是占用 X3 固件镜像空间。
+
+### 安装与构建
+
+有适用于 X3 的发布版本时，请优先使用它。开发构建请递归克隆仓库，并使用仓库虚拟环境中的 PlatformIO：
+
+```sh
+git clone --recursive https://github.com/iamcheyan/crosspoint-reader.git
+cd crosspoint-reader
+.venv/bin/pio run -e default
+```
+
+默认构建目标是 ESP32-C3 X3。向真实设备写入前，请确认板型、串口、恢复方式，以及即将写入的 release 或本地提交。
+
+常用验证：
+
+```sh
+./bin/clang-format-fix -g
+ctest --test-dir build/test --output-on-failure
+ctest --test-dir build/unit-tests --output-on-failure
+.venv/bin/pio run -e default
+```
+
+### 字体与语言
+
+可在 **Settings → Reader → Manage Fonts** 下载 manifest 中当前已发布的字体，也可将 `.cpfont` family 复制到 SD 卡的 `/fonts/` 或 `/.fonts/`。请阅读 [SD 卡字体指南](docs/sd-card-fonts.md)。设备端字体浏览器只提供 manifest 已发布的字体，并不代表 CJK 自动安装已作为正式功能发布。
+
+SD 卡 `wifi.env` 配置文件格式见 [docs/wifi.env.example](docs/wifi.env.example)。文件可能包含 Wi-Fi 密码，请妥善保管。
+
+### 项目方向
+
+这是独立维护的 fork。所有改动都以 X3 兼容性、Flash/RAM 成本、阅读体验与长期可维护性为准，不得假设存在 PSRAM。本项目不再以同步或合并上游代码作为维护流程。
 
 ---
 
-CrossPoint Reader is **not affiliated with Xteink or any device manufacturer**.
+## 日本語
+
+### Xteink X3 に集中したリーダー
+
+CrossPoint Reader は、**Xteink X3** 向けに保守するオープンソースの電子書籍リーダー・ファームウェアです。X3 は ESP32-C3、16 MB フラッシュ、プラットフォームで利用できる約 320 KB RAM を搭載し、PSRAM はありません。この fork は EPUB の読みやすさ、ローカル保存の信頼性、そしてこの制約に収まる機能を優先します。
+
+- プロジェクトサイト：<https://crosspoint.iamcheyan.com/>
+- リリース：<https://github.com/iamcheyan/crosspoint-reader/releases>
+- ソースと Issue：<https://github.com/iamcheyan/crosspoint-reader>
+
+### 現在の機能
+
+実際に利用できる機能は、インストールしたリリースごとに異なります。ご利用前にその版のリリースノートをご確認ください。
+
+- EPUB 2/3、TXT、XTC/XTCH、BMP の読書。
+- ローカルライブラリ、しおり、抜き書き、辞書検索、読書位置、SD カード保存。
+- そのリリースで対応する Wi-Fi 転送、WebDAV、Calibre 無線接続、OPDS、OTA 更新。
+- PSRAM のない X3 に適した SD カード上の `.cpfont` family。
+- ソースに含まれる簡体字中国語と日本語の UI 翻訳。
+
+### CJK フォントの状況
+
+簡体字中国語と日本語の翻訳はソースにあります。小さな CJK UI 用内蔵フォントと、本文用 CJK フォントを SD カードへ自動導入する機能は**開発中**です。実機で検証済みの正式リリース機能ではありません。本文用フォントは X3 のファームウェア領域ではなく SD カードに置く設計です。
+
+### インストールとビルド
+
+X3 向けのリリースがある場合は、まずそれを使ってください。開発ビルドではサブモジュールを含めて clone し、リポジトリの PlatformIO 環境を使います。
+
+```sh
+git clone --recursive https://github.com/iamcheyan/crosspoint-reader.git
+cd crosspoint-reader
+.venv/bin/pio run -e default
+```
+
+デフォルトのビルド対象は ESP32-C3 X3 です。実機へ書き込む前に、ボード、シリアルポート、復旧手段、書き込む release または commit を確認してください。
+
+主な検証コマンド：
+
+```sh
+./bin/clang-format-fix -g
+ctest --test-dir build/test --output-on-failure
+ctest --test-dir build/unit-tests --output-on-failure
+.venv/bin/pio run -e default
+```
+
+### フォントと言語
+
+**Settings → Reader → Manage Fonts** から manifest に公開済みの font family をダウンロードするか、`.cpfont` family を SD カードの `/fonts/` または `/.fonts/` にコピーします。詳しくは [SD カードフォントガイド](docs/sd-card-fonts.md) をご覧ください。端末の font browser は manifest に公開済みの family だけを扱います。CJK 自動導入機能が正式リリース済みという意味ではありません。
+
+SD カードの `wifi.env` 設定ファイルは [docs/wifi.env.example](docs/wifi.env.example) を参照してください。Wi-Fi パスワードを含む場合があるため、公開しないでください。
+
+### プロジェクト方針
+
+これは独立して保守する fork です。変更は X3 互換性、Flash/RAM コスト、読書体験、長期保守性で判断し、PSRAM を前提にしません。このプロジェクトは今後、上流コードの同期・マージを保守フローに含めません。

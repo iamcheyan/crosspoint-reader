@@ -115,31 +115,20 @@ cannot draw, CrossPoint can use your SD card font for the whole title.
 
 The fallback is **size-matched**. The built-in UI fonts render at 8 pt
 (small/author lines), 10 pt (list rows) and 12 pt (book-cover titles, headers),
-so CrossPoint loads your SD family at those sizes too and maps each UI font to
-its same-size SD font. Non-Latin book names therefore appear at the same size
-as the Latin text around them. A `.cpfont` family must contain files at sizes
-**8, 10 and 12** for this UI fallback (in addition to the reader sizes 12–18) —
-**missing these is the most common reason non-Latin UI text still shows
-replacement boxes even though the book itself renders fine.** Any missing UI
-size keeps showing boxes for that script at that size. Direct TTF/OTF/TTC
+so CrossPoint tries to load the SD family at each matching size. A size that is
+missing from the family keeps using the built-in UI font at that size; that
+font may still lack the specific non-Latin character. Direct TTF/OTF/TTC
 families use the same file at all three UI sizes.
 
-The X3 does not embed CJK glyphs in its built-in UI fonts. Install a CJK
-family such as Noto Sans CJK SC or Noto Sans CJK JP from **Settings > Reader >
-Manage Fonts** over Wi-Fi, then select it under **Settings > Reader > Font
-Family**. Leave **Settings > Display > UI Font** set to **Default**. CrossPoint
-uses that selected SD-card reader font as a size-matched UI fallback (including
-the language picker); Latin text keeps the built-in UI font. The fallback needs
-the 8, 10, and 12 pt variants, which the font catalog supplies. On the first
-setup, choose the font while the menus are still in English, then choose
-简体中文 or 日本語 under **Settings > System > Language**. This keeps the CJK
-glyph data on the SD card and avoids adding megabytes of fonts to the X3 firmware.
+When Chinese or Japanese is selected, X3 renders the translated interface immediately with a small CJK subset embedded in firmware. That subset covers the shipped UI strings and language names; it is not a book font and does not promise arbitrary characters in titles or novel text.
 
-These UI sizes only take effect if the reader-size font also matches one of
-CrossPoint's built-in fallback-detection codepoints — see `kFallbackProbes` in
-`src/SdCardFontSystem.cpp` for the current list, plus one probe per Indic
-script (`indic::SCRIPTS`). A script outside those gets no UI fallback even with
-the correct `.cpfont` sizes present.
+If Wi-Fi is already connected, CrossPoint downloads the matching full reader family—`NotoSansSC` for Simplified Chinese or `NotoSansJP` for Japanese—to the SD card. If the language is selected offline, the download starts after the next successful Wi-Fi connection. The matching family becomes the reader font when the current reader font is the built-in default or another automatically managed CJK family. A separately chosen reader font is preserved. The download includes the reader sizes needed for full books; incomplete transfers keep already installed files and can be resumed on the next connection.
+
+The translated menus remain readable from the embedded UI subset. When the
+full reader family is installed, its matching UI-size faces can render CJK in
+book titles and file names; the embedded subset remains an additional glyph
+fallback. The complete reading family on the SD card covers novel text beyond
+the finite set of translated UI strings.
 
 For `.cpfont` families, **Settings > Reader > Font Size** lists every size the family ships,
 so a family built at 8,10,12,14,16,18 offers all six as reading sizes — the UI

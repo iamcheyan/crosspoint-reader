@@ -28,6 +28,9 @@
 #warning "share_builtin_tables.py did not run; built-in fonts are unpacked and use more flash"
 #include <builtinFonts/all.h>
 #endif
+#if FREEINK_DEVICE_X3
+#include <builtinFonts/cjk_ui_all.h>
+#endif
 #include <esp_heap_caps.h>
 #include <esp_wifi.h>
 #include <time.h>
@@ -42,6 +45,7 @@
 #include <utility>
 #include <vector>
 
+#include "CjkUiFontIds.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "KOReaderCredentialStore.h"
@@ -135,6 +139,21 @@ EpdFontFamily ui10FontFamily(10, &ui10RegularFont, &ui10BoldFont);
 EpdFont ui12RegularFont(&ubuntu_12_regular);
 EpdFont ui12BoldFont(&ubuntu_12_bold);
 EpdFontFamily ui12FontFamily(12, &ui12RegularFont, &ui12BoldFont);
+
+#if FREEINK_DEVICE_X3
+EpdFont cjkUiSc8Font(&cjk_ui_sc_8);
+EpdFontFamily cjkUiSc8Family(8, &cjkUiSc8Font, &cjkUiSc8Font, &cjkUiSc8Font, &cjkUiSc8Font);
+EpdFont cjkUiSc10Font(&cjk_ui_sc_10);
+EpdFontFamily cjkUiSc10Family(10, &cjkUiSc10Font, &cjkUiSc10Font, &cjkUiSc10Font, &cjkUiSc10Font);
+EpdFont cjkUiSc12Font(&cjk_ui_sc_12);
+EpdFontFamily cjkUiSc12Family(12, &cjkUiSc12Font, &cjkUiSc12Font, &cjkUiSc12Font, &cjkUiSc12Font);
+EpdFont cjkUiJp8Font(&cjk_ui_jp_8);
+EpdFontFamily cjkUiJp8Family(8, &cjkUiJp8Font, &cjkUiJp8Font, &cjkUiJp8Font, &cjkUiJp8Font);
+EpdFont cjkUiJp10Font(&cjk_ui_jp_10);
+EpdFontFamily cjkUiJp10Family(10, &cjkUiJp10Font, &cjkUiJp10Font, &cjkUiJp10Font, &cjkUiJp10Font);
+EpdFont cjkUiJp12Font(&cjk_ui_jp_12);
+EpdFontFamily cjkUiJp12Family(12, &cjkUiJp12Font, &cjkUiJp12Font, &cjkUiJp12Font, &cjkUiJp12Font);
+#endif
 
 // Definitions for SilentRestart.h. RTC_NOINIT survives ESP.restart() but not power loss.
 RTC_NOINIT_ATTR uint32_t silentRebootMagic;
@@ -690,8 +709,24 @@ void setupDisplayAndFonts(bool seamless = false) {
   renderer.insertFont(UI_10_FONT_ID, ui10FontFamily);
   renderer.insertFont(UI_12_FONT_ID, ui12FontFamily);
   renderer.insertFont(SMALL_FONT_ID, smallFontFamily);
+#if FREEINK_DEVICE_X3
+  renderer.insertFont(cjk_ui_font_ids::SC_8, cjkUiSc8Family);
+  renderer.insertFont(cjk_ui_font_ids::SC_10, cjkUiSc10Family);
+  renderer.insertFont(cjk_ui_font_ids::SC_12, cjkUiSc12Family);
+  renderer.insertFont(cjk_ui_font_ids::JP_8, cjkUiJp8Family);
+  renderer.insertFont(cjk_ui_font_ids::JP_10, cjkUiJp10Family);
+  renderer.insertFont(cjk_ui_font_ids::JP_12, cjkUiJp12Family);
 
+  static const CjkUiFallbacks cjkUiFallbacks = {
+      {{&cjkUiSc8Family, &cjkUiSc10Family, &cjkUiSc12Family},
+       {cjk_ui_font_ids::SC_8, cjk_ui_font_ids::SC_10, cjk_ui_font_ids::SC_12}},
+      {{&cjkUiJp8Family, &cjkUiJp10Family, &cjkUiJp12Family},
+       {cjk_ui_font_ids::JP_8, cjk_ui_font_ids::JP_10, cjk_ui_font_ids::JP_12}},
+  };
+  sdFontSystem.begin(renderer, smallFontFamily, ui10FontFamily, ui12FontFamily, &cjkUiFallbacks);
+#else
   sdFontSystem.begin(renderer, smallFontFamily, ui10FontFamily, ui12FontFamily);
+#endif
 
   LOG_DBG("MAIN", "Fonts setup");
 }
@@ -1152,11 +1187,11 @@ void loop() {
           LOG_ERR("DEBUGHOOK", "Usage: CMD:WIFI:<ssid>:<password>");
         } else {
           const String ssid = rest.substring(0, sep);
-          const String password = rest.substring(sep + 1);
+          const String wifiCredential = rest.substring(sep + 1);
           LOG_INF("DEBUGHOOK", "Connecting to WiFi SSID '%s'", ssid.c_str());
           powerManager.setPowerSaving(false);  // avoid WiFi init during clock-scaled low-power mode
           WiFi.mode(WIFI_STA);
-          WiFi.begin(ssid.c_str(), password.c_str());
+          WiFi.begin(ssid.c_str(), wifiCredential.c_str());
           debugWifiConnecting = true;
           debugWifiStartedAt = millis();
         }

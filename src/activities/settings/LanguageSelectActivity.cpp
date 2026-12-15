@@ -2,13 +2,21 @@
 
 #include <GfxRenderer.h>
 #include <I18n.h>
+#include <Memory.h>
+#include <WiFi.h>
 
 #include <algorithm>
+#include <cstdio>
+#include <cstring>
 #include <iterator>
+#include <utility>
 
+#include "CjkFontPolicy.h"
 #include "CrossPointSettings.h"
 #include "I18nKeys.h"
 #include "MappedInputManager.h"
+#include "SdCardFontSystem.h"
+#include "activities/settings/FontDownloadActivity.h"
 #include "components/UITheme.h"
 
 namespace fui = freeink::ui;
@@ -53,10 +61,32 @@ void LanguageSelectActivity::activateIndex(const int index) {
   {
     RenderLock lock(*this);
     I18N.setLanguage(static_cast<Language>(langIndex));
+    sdFontSystem.applyUiFont(renderer, SETTINGS.uiFontFamilyName);
   }
 
   SETTINGS.language = langIndex;
   SETTINGS.saveToFile();
+
+  const char* family = cjk_font_policy::familyForLanguage(LANGUAGE_CODES[langIndex]);
+  const auto* installed = family ? sdFontSystem.registry().findFamily(family) : nullptr;
+  const bool fullReaderFontReady =
+      cjk_font_policy::hasCompleteReaderSizes(installed && installed->hasSize(12), installed && installed->hasSize(14),
+                                              installed && installed->hasSize(16), installed && installed->hasSize(18));
+  if (family && fullReaderFontReady && cjk_font_policy::canSelectReaderFamily(SETTINGS.sdFontFamilyName)) {
+    if (std::strcmp(SETTINGS.sdFontFamilyName, family) != 0) {
+      snprintf(SETTINGS.sdFontFamilyName, sizeof(SETTINGS.sdFontFamilyName), "%s", family);
+      SETTINGS.saveToFile();
+    }
+    RenderLock lock(*this);
+    sdFontSystem.ensureLoaded(renderer);
+  }
+  if (family && !fullReaderFontReady && WiFi.status() == WL_CONNECTED) {
+    auto download = makeUniqueNoThrow<FontDownloadActivity>(renderer, mappedInput, family);
+    if (download) {
+      startActivityForResult(std::move(download), [this](const ActivityResult&) { finish(); });
+      return;
+    }
+  }
 
   // Return to previous page
   finish();

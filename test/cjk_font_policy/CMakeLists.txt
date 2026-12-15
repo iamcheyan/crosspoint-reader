@@ -1,0 +1,4 @@
+add_executable(CjkFontPolicyTest CjkFontPolicyTest.cpp)
+target_include_directories(CjkFontPolicyTest PRIVATE ${REPO_ROOT}/src)
+target_link_libraries(CjkFontPolicyTest PRIVATE crosspoint_test_common GTest::gtest_main)
+gtest_discover_tests(CjkFontPolicyTest)

@@ -5,16 +5,23 @@
 #include <HalStorage.h>
 #include <I18n.h>
 #include <Logging.h>
+#include <Memory.h>
 #include <TrustedTime.h>
 #include <WiFi.h>
 #include <esp_mac.h>
 
 #include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <utility>
 
+#include "CjkFontPolicy.h"
 #include "CrossPointSettings.h"
 #include "MappedInputManager.h"
+#include "SdCardFontSystem.h"
 #include "WifiCredentialStore.h"
 #include "WifiEnvParser.h"
+#include "activities/settings/FontDownloadActivity.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -29,8 +36,11 @@ constexpr fui::ActionId ACTION_PROMPT = 3;
 }  // namespace
 
 WifiSelectionActivity::WifiSelectionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
-                                             const bool autoConnect)
-    : Activity("WifiSelection", renderer, mappedInput), UiAppHost(renderer), allowAutoConnect(autoConnect) {}
+                                             const bool autoConnect, const bool automaticCjkFontDownload)
+    : Activity("WifiSelection", renderer, mappedInput),
+      UiAppHost(renderer),
+      allowAutoConnect(autoConnect),
+      allowAutomaticCjkFontDownload(automaticCjkFontDownload) {}
 
 void WifiSelectionActivity::onRowEvent(const fui::ActionEvent& event, void* user) {
   auto* self = static_cast<WifiSelectionActivity*>(user);
@@ -1125,6 +1135,41 @@ void WifiSelectionActivity::renderConnectionFailed(const Rect* screen, const The
 }
 
 void WifiSelectionActivity::onComplete(const bool connected) {
+  if (connected && allowAutomaticCjkFontDownload) {
+    const char* family = cjk_font_policy::familyForLanguage(LANGUAGE_CODES[static_cast<uint8_t>(I18N.getLanguage())]);
+    const auto* installed = family ? sdFontSystem.registry().findFamily(family) : nullptr;
+    const bool fullReaderFontReady = cjk_font_policy::hasCompleteReaderSizes(
+        installed && installed->hasSize(12), installed && installed->hasSize(14), installed && installed->hasSize(16),
+        installed && installed->hasSize(18));
+    if (family && fullReaderFontReady && cjk_font_policy::canSelectReaderFamily(SETTINGS.sdFontFamilyName)) {
+      if (std::strcmp(SETTINGS.sdFontFamilyName, family) != 0) {
+        snprintf(SETTINGS.sdFontFamilyName, sizeof(SETTINGS.sdFontFamilyName), "%s", family);
+        SETTINGS.saveToFile();
+      }
+      RenderLock lock(*this);
+      sdFontSystem.ensureLoaded(renderer);
+    }
+    if (family && !fullReaderFontReady) {
+      auto download = makeUniqueNoThrow<FontDownloadActivity>(renderer, mappedInput, family);
+      if (download) {
+        allowAutomaticCjkFontDownload = false;
+        startActivityForResult(std::move(download), [this, connected, family](const ActivityResult& result) {
+          if (!result.isCancelled && std::strcmp(SETTINGS.sdFontFamilyName, family) == 0) {
+            onComplete(connected);
+            return;
+          }
+          ActivityResult wifiResult;
+          wifiResult.isCancelled = !connected;
+          if (connected) wifiResult.data = WifiResult{true, selectedSSID, connectedIP};
+          setResult(std::move(wifiResult));
+          finish();
+        });
+        return;
+      }
+      LOG_ERR("WIFI", "Could not start automatic CJK font download");
+    }
+  }
+
   ActivityResult result;
   result.isCancelled = !connected;
   if (connected) {

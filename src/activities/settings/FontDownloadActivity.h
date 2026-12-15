@@ -28,7 +28,8 @@
 
 class FontDownloadActivity final : public UiListActivity {
  public:
-  explicit FontDownloadActivity(GfxRenderer& renderer, MappedInputManager& mappedInput);
+  explicit FontDownloadActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
+                                const char* autoFamilyName = nullptr);
 
   void onEnter() override;
   void onExit() override;
@@ -78,6 +79,7 @@ class FontDownloadActivity final : public UiListActivity {
 
   State state_ = WIFI_SELECTION;
   FontInstaller fontInstaller_;
+  std::string autoFamilyName_;
 
   // Manifest data
   std::string baseUrl_;
@@ -144,11 +146,13 @@ class FontDownloadActivity final : public UiListActivity {
   bool internString(const char* text, StrRef& outRef);
   void clearManifest();
   bool fontsSuspended_ = false;
+  bool autoStartPending_ = false;
   void suspendFontsForMutation(const char* familyName);
-  void downloadFamily(ManifestFamily& family);
+  void downloadFamily(ManifestFamily& family, bool preserveExistingFiles = false);
+  void selectAutoFamilyForReading();
   void downloadAll();
   void updateAll();
-  static bool computeFileCrc32(const char* path, uint32_t& outCrc);
+  static bool computeFileCrc32(const char* path, uint32_t& outCrc, size_t expectedSize);
   bool showDownloadAllRow() const;
   bool showUpdateAllRow() const;
   int specialRowCount() const;

@@ -20,6 +20,16 @@ class GfxRenderer;
 class EpdFontFamily;
 class TtfEpdFont;
 
+struct CjkUiFallbackSet {
+  EpdFontFamily* families[3] = {};
+  int fontIds[3] = {};
+};
+
+struct CjkUiFallbacks {
+  CjkUiFallbackSet simplifiedChinese;
+  CjkUiFallbackSet japanese;
+};
+
 /// Facade that owns the SD card font registry, manager, and resolver logic.
 /// Hides implementation details behind a single begin() + ensureLoaded() API.
 class SdCardFontSystem {
@@ -32,7 +42,8 @@ class SdCardFontSystem {
   SdCardFontSystem(const SdCardFontSystem&) = delete;
   SdCardFontSystem& operator=(const SdCardFontSystem&) = delete;
   /// Discover SD card fonts and load user's saved selection. Call once during setup.
-  void begin(GfxRenderer& renderer, const EpdFontFamily& small, const EpdFontFamily& ui10, const EpdFontFamily& ui12);
+  void begin(GfxRenderer& renderer, const EpdFontFamily& small, const EpdFontFamily& ui10, const EpdFontFamily& ui12,
+             const CjkUiFallbacks* cjkUiFallbacks = nullptr);
 
   /// Ensure the correct SD font family is loaded for the current settings.
   /// Call before entering the reader or after settings change.
@@ -77,6 +88,9 @@ class SdCardFontSystem {
 
  private:
   bool loadUiCpfonts(const SdCardFontFamilyInfo& family, GfxRenderer& renderer);
+  void setupBuiltinUiFallbacks(GfxRenderer& renderer);
+  void selectLanguageUiFallbacks();
+  const EpdFontFamily* cjkFallbackFamily(size_t index) const;
   void restoreBuiltinUiFonts(GfxRenderer& renderer);
   void clearCpfontUiFallbacks(GfxRenderer& renderer);
   void handleMissingFamily() const;
@@ -150,6 +164,8 @@ class SdCardFontSystem {
   SdCardFontManager uiCpfonts_;
   int cpfontUiIds_[3] = {};
   const EpdFontFamily* builtinUiFonts_[3] = {};
+  const CjkUiFallbacks* cjkUiFallbacks_ = nullptr;
+  const CjkUiFallbackSet* activeCjkUiFallbacks_ = nullptr;
   char activeUiFontName_[SdCardFontRegistry::FAMILY_NAME_CAPACITY] = "";
   std::atomic<bool> registryDirty_{false};
 
