@@ -23,6 +23,7 @@ build
 *.local*
 *.cpfont
 /wifi.env
+/.env
 lib/EpdFont/scripts/downloaded_fonts/
 lib/EpdFont/scripts/instanced_fonts/
 lib/EpdFont/scripts/output/

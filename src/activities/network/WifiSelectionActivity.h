@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "WifiEnvParser.h"
 #include "activities/Activity.h"
 #include "components/UiAppHost.h"
 #include "util/ButtonNavigator.h"
@@ -36,6 +37,8 @@ enum class WifiSelectionState {
   CONNECTION_FAILED,  // Connection failed
   FORGET_PROMPT       // Asking user if they want to forget the network
 };
+
+enum class WifiCredentialSource { Manual, Saved, Environment };
 
 /**
  * WifiSelectionActivity is responsible for scanning WiFi APs and connecting to them.
@@ -79,8 +82,9 @@ class WifiSelectionActivity final : public Activity, private UiAppHost {
   // Cached MAC address string for display
   std::string cachedMacAddress;
 
-  // Whether network was connected using a saved password (skip save prompt)
-  bool usedSavedPassword = false;
+  // File credentials stay separate from the device-managed credential store.
+  std::vector<WifiEnvCredentials> envCredentials;
+  WifiCredentialSource credentialSource = WifiCredentialSource::Manual;
 
   // Whether to attempt auto-connect on entry
   const bool allowAutoConnect;
@@ -124,6 +128,8 @@ class WifiSelectionActivity final : public Activity, private UiAppHost {
   void renderConnected(const Rect* screen, const ThemeMetrics* metrics) const;
   void renderConnectionFailed(const Rect* screen, const ThemeMetrics* metrics) const;
 
+  void loadEnvCredentials();
+  bool tryConfiguredCredential();
   void startWifiScan(bool autoScan = false);
   void processWifiScanResults();
   void appendHiddenNetworkEntry();
@@ -132,6 +138,7 @@ class WifiSelectionActivity final : public Activity, private UiAppHost {
   void promptPasswordEntry();
   void attemptConnection();
   void checkConnectionStatus();
+  void handleConnectionFailure();
   bool tryAutoConnectCredential(const WifiCredential& cred);
   bool tryNextSavedNetworkFromScan();
   void handleAutoConnectFailure();

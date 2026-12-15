@@ -58,7 +58,7 @@ ctest --test-dir build/unit-tests --output-on-failure
 
 Install published font families from **Settings → Reader → Manage Fonts**, or copy `.cpfont` families to `/fonts/` or `/.fonts/` on the SD card. See [the SD-card font guide](docs/sd-card-fonts.md). The on-device font browser only offers families published in its manifest; it does not make the CJK auto-install workflow a released feature.
 
-For an SD-card `wifi.env` setup file, see [docs/wifi.env.example](docs/wifi.env.example). Keep it private: it may contain a network password.
+For SD-card `.env` configuration with up to eight Wi-Fi passwords, see [the environment guide](docs/environment.md) and [example](docs/env.example). Select a network to use its configured password; failed attempts open manual entry. The old `wifi.env` filename is supported when `.env` is absent. Keep these files private.
 
 ### Project direction
 
@@ -116,7 +116,7 @@ ctest --test-dir build/unit-tests --output-on-failure
 
 可在 **Settings → Reader → Manage Fonts** 下载 manifest 中当前已发布的字体，也可将 `.cpfont` family 复制到 SD 卡的 `/fonts/` 或 `/.fonts/`。请阅读 [SD 卡字体指南](docs/sd-card-fonts.md)。设备端字体浏览器只提供 manifest 已发布的字体，并不代表 CJK 自动安装已作为正式功能发布。
 
-SD 卡 `wifi.env` 配置文件格式见 [docs/wifi.env.example](docs/wifi.env.example)。文件可能包含 Wi-Fi 密码，请妥善保管。
+SD 卡根目录的 `.env` 可保存最多 8 组 Wi-Fi 密码，详见[配置说明](docs/environment.md)和[示例](docs/env.example)。选中网络后会使用对应密码，失败才打开手工输入；没有 `.env` 时兼容旧 `wifi.env`。文件含明文密码，请妥善保管。
 
 ### 项目方向
 
@@ -174,7 +174,7 @@ ctest --test-dir build/unit-tests --output-on-failure
 
 **Settings → Reader → Manage Fonts** から manifest に公開済みの font family をダウンロードするか、`.cpfont` family を SD カードの `/fonts/` または `/.fonts/` にコピーします。詳しくは [SD カードフォントガイド](docs/sd-card-fonts.md) をご覧ください。端末の font browser は manifest に公開済みの family だけを扱います。CJK 自動導入機能が正式リリース済みという意味ではありません。
 
-SD カードの `wifi.env` 設定ファイルは [docs/wifi.env.example](docs/wifi.env.example) を参照してください。Wi-Fi パスワードを含む場合があるため、公開しないでください。
+SD カードのルートに置く `.env` には最大 8 件の Wi-Fi パスワードを設定できます。[設定ガイド](docs/environment.md)と[例](docs/env.example)を参照してください。ネットワークを選ぶと設定済みパスワードで接続し、失敗時は手動入力に進みます。`.env` がない場合は従来の `wifi.env` にも対応します。平文パスワードを含むため公開しないでください。
 
 ### プロジェクト方針
 

@@ -2,6 +2,7 @@
 
 #include <GfxRenderer.h>
 #include <HalClock.h>
+#include <HalMemory.h>
 #include <HalStorage.h>
 #include <I18n.h>
 #include <Logging.h>
@@ -120,7 +121,7 @@ void WifiSelectionActivity::onEnter() {
   connectedIP.clear();
   connectionError.clear();
   enteredPassword.clear();
-  usedSavedPassword = false;
+  credentialSource = WifiCredentialSource::Manual;
   savePromptSelection = 0;
   forgetPromptSelection = 0;
   autoConnecting = false;
@@ -154,19 +155,7 @@ void WifiSelectionActivity::onEnter() {
   // Trigger first update to show scanning message
   requestUpdate();
 
-  // A user-supplied SD configuration takes priority without changing stored credentials.
-  {
-    WifiEnvCredentials env;
-    bool valid = false;
-    {
-      std::string contents;
-      RenderLock lock(*this);
-      if (Storage.readFileToString("WIFI", "/wifi.env", 512, contents)) {
-        valid = parseWifiEnv(contents, env);
-      }
-    }
-    if (valid && tryAutoConnectCredential({env.ssid, env.password})) return;
-  }
+  loadEnvCredentials();
 
   // Attempt to auto-connect to known networks. Try the last successful
   // network first for speed, then scan and try any visible saved networks by
@@ -188,8 +177,25 @@ void WifiSelectionActivity::onEnter() {
   startWifiScan();
 }
 
+void WifiSelectionActivity::loadEnvCredentials() {
+  std::vector<WifiEnvCredentials>().swap(envCredentials);
+  std::string contents;
+  RenderLock lock(*this);
+  const char* path = Storage.exists("/.env") ? "/.env" : "/wifi.env";
+  if (!Storage.readFileToString("WIFI", path, MAX_WIFI_ENV_BYTES, contents)) return;
+  // Eight credential pairs need under 2 KiB including string/vector allocation overhead.
+  if (HalMemory::getDefaultHeap().largestBlockBytes < 2048) {
+    LOG_ERR("WIFI", "Not enough memory for Wi-Fi environment credentials");
+    return;
+  }
+  if (!parseWifiEnv(contents, envCredentials)) {
+    LOG_ERR("WIFI", "Invalid Wi-Fi environment configuration");
+  }
+}
+
 void WifiSelectionActivity::onExit() {
   Activity::onExit();
+  std::vector<WifiEnvCredentials>().swap(envCredentials);
 
   LOG_DBG("WIFI", "Free heap at onExit start: %d bytes", ESP.getFreeHeap());
 
@@ -346,20 +352,11 @@ void WifiSelectionActivity::selectNetwork(const int index) {
 
   selectedSSID = network.ssid;
   selectedRequiresPassword = network.isEncrypted;
-  usedSavedPassword = false;
+  credentialSource = WifiCredentialSource::Manual;
   enteredPassword.clear();
   autoConnecting = false;
 
-  // Check if we have saved credentials for this network
-  const auto savedCred = WIFI_STORE.findCredential(selectedSSID);
-  if (savedCred && !savedCred->password.empty()) {
-    // Use saved password - connect directly
-    enteredPassword = savedCred->password;
-    usedSavedPassword = true;
-    LOG_DBG("WiFi", "Using saved password for %s, length: %zu", selectedSSID.c_str(), enteredPassword.size());
-    attemptConnection();
-    return;
-  }
+  if (tryConfiguredCredential()) return;
 
   if (selectedRequiresPassword) {
     promptPasswordEntry();
@@ -390,7 +387,7 @@ void WifiSelectionActivity::promptPasswordEntry() {
 void WifiSelectionActivity::promptHiddenSsid() {
   selectedSSID.clear();
   selectedRequiresPassword = true;  // Hidden networks are usually encrypted; empty password still joins open APs
-  usedSavedPassword = false;
+  credentialSource = WifiCredentialSource::Manual;
   enteredPassword.clear();
   autoConnecting = false;
 
@@ -413,6 +410,25 @@ void WifiSelectionActivity::promptHiddenSsid() {
                          });
 }
 
+bool WifiSelectionActivity::tryConfiguredCredential() {
+  const auto configured = std::find_if(envCredentials.begin(), envCredentials.end(),
+                                       [this](const WifiEnvCredentials& cred) { return cred.ssid == selectedSSID; });
+  if (configured != envCredentials.end()) {
+    enteredPassword = configured->password;
+    credentialSource = WifiCredentialSource::Environment;
+    attemptConnection();
+    return true;
+  }
+  const auto saved = WIFI_STORE.findCredential(selectedSSID);
+  if (saved && !saved->password.empty()) {
+    enteredPassword = saved->password;
+    credentialSource = WifiCredentialSource::Saved;
+    attemptConnection();
+    return true;
+  }
+  return false;
+}
+
 bool WifiSelectionActivity::hasAttemptedAutoSsid(const std::string& ssid) const {
   return std::find(autoAttemptedSsids.begin(), autoAttemptedSsids.end(), ssid) != autoAttemptedSsids.end();
 }
@@ -427,7 +443,7 @@ bool WifiSelectionActivity::tryAutoConnectCredential(const WifiCredential& cred)
   selectedSSID = cred.ssid;
   enteredPassword = cred.password;
   selectedRequiresPassword = !cred.password.empty();
-  usedSavedPassword = true;
+  credentialSource = WifiCredentialSource::Saved;
   autoConnecting = true;
   manualNetworkListRequested = false;
   attemptConnection();
@@ -453,8 +469,7 @@ void WifiSelectionActivity::handleAutoConnectFailure() {
   LOG_DBG("WIFI", "Saved network failed: %s", selectedSSID.c_str());
   WiFi.disconnect();
 
-  // Settings entry suppresses saved-network auto-connect; after an explicit
-  // wifi.env attempt fails, leave the user at the manual network list.
+  // Settings entry suppresses saved-network auto-connect.
   if (!allowAutoConnect) {
     startWifiScan(false);
     return;
@@ -578,9 +593,10 @@ void WifiSelectionActivity::checkConnectionStatus() {
     // other such moments). Cheap no-op when nothing is queued.
     pluginevents::drain(&renderer);
 
+    std::vector<WifiEnvCredentials>().swap(envCredentials);
     // If we entered a new password, ask if user wants to save it
     // Otherwise, immediately complete so parent can start web server
-    if (!usedSavedPassword && !enteredPassword.empty()) {
+    if (credentialSource == WifiCredentialSource::Manual && !enteredPassword.empty()) {
       state = WifiSelectionState::SAVE_PROMPT;
       savePromptSelection = 0;  // Default to "Yes"
       requestUpdate();
@@ -599,12 +615,7 @@ void WifiSelectionActivity::checkConnectionStatus() {
     if (status == WL_NO_SSID_AVAIL) {
       connectionError = tr(STR_ERROR_NETWORK_NOT_FOUND);
     }
-    if (autoConnecting) {
-      handleAutoConnectFailure();
-      return;
-    }
-    state = WifiSelectionState::CONNECTION_FAILED;
-    requestUpdate();
+    handleConnectionFailure();
     return;
   }
 
@@ -613,14 +624,24 @@ void WifiSelectionActivity::checkConnectionStatus() {
   if (millis() - connectionStartTime > timeoutMs) {
     WiFi.disconnect();
     connectionError = tr(STR_ERROR_CONNECTION_TIMEOUT);
-    if (autoConnecting) {
-      handleAutoConnectFailure();
-      return;
-    }
-    state = WifiSelectionState::CONNECTION_FAILED;
-    requestUpdate();
+    handleConnectionFailure();
+  }
+}
+
+void WifiSelectionActivity::handleConnectionFailure() {
+  if (autoConnecting) {
+    handleAutoConnectFailure();
     return;
   }
+  if (credentialSource == WifiCredentialSource::Environment) {
+    WiFi.disconnect();
+    enteredPassword.clear();
+    credentialSource = WifiCredentialSource::Manual;
+    promptPasswordEntry();
+    return;
+  }
+  state = WifiSelectionState::CONNECTION_FAILED;
+  requestUpdate();
 }
 
 void WifiSelectionActivity::loop() {
@@ -659,17 +680,7 @@ void WifiSelectionActivity::loop() {
 
   // Reached once the hidden-network SSID has been entered (and was non-empty).
   if (state == WifiSelectionState::HIDDEN_SSID_ENTRY) {
-    const auto savedCred = WIFI_STORE.findCredential(selectedSSID);
-    if (savedCred && !savedCred->password.empty()) {
-      // We already know this hidden network - connect with the saved password
-      enteredPassword = savedCred->password;
-      usedSavedPassword = true;
-      LOG_DBG("WiFi", "Using saved password for hidden network %s", selectedSSID.c_str());
-      attemptConnection();
-    } else {
-      // Prompt for the password (empty password connects to open hidden APs)
-      promptPasswordEntry();
-    }
+    if (!tryConfiguredCredential()) promptPasswordEntry();
     return;
   }
 
@@ -769,7 +780,7 @@ void WifiSelectionActivity::loop() {
         mappedInput.wasPressed(MappedInputManager::Button::Confirm)) {
       // If we were auto-connecting or using a saved credential, offer to forget
       // the network
-      if (autoConnecting || usedSavedPassword) {
+      if (autoConnecting || credentialSource == WifiCredentialSource::Saved) {
         autoConnecting = false;
         state = WifiSelectionState::FORGET_PROMPT;
         forgetPromptSelection = 0;  // Default to "Cancel"
