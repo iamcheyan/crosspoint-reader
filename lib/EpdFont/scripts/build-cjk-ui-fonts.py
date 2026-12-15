@@ -80,6 +80,8 @@ def generate(language: str, spec: dict[str, str]) -> list[str]:
             os.path.relpath(font_path, CONVERTER.parent),
             "--2bit",
             "--compress",
+            # A redraw during HTTPS must not retain a 30–65 KB CJK hot group.
+            "--group-max-bytes", "4096",
             "--force-autohint",
         ]
         for start, end in intervals:
