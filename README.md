@@ -16,6 +16,7 @@ CrossPoint Reader is open-source e-reader firmware maintained for the **Xteink X
 
 - Project site: <https://crosspoint.iamcheyan.com/>
 - Releases: <https://github.com/iamcheyan/crosspoint-reader/releases>
+- X3 firmware downloads and installation: [docs/x3-firmware-download.md](docs/x3-firmware-download.md)
 - Source and issues: <https://github.com/iamcheyan/crosspoint-reader>
 
 ### What this fork supports
@@ -73,6 +74,7 @@ CrossPoint Reader 是面向 **Xteink X3** 维护的开源电子阅读器固件�
 
 - 项目网站：<https://crosspoint.iamcheyan.com/>
 - 发布版本：<https://github.com/iamcheyan/crosspoint-reader/releases>
+- X3 固件下载与安装说明：[docs/x3-firmware-download.md](docs/x3-firmware-download.md)
 - 源码与问题追踪：<https://github.com/iamcheyan/crosspoint-reader>
 
 ### 当前能力
@@ -130,6 +132,7 @@ CrossPoint Reader は、**Xteink X3** 向けに保守するオープンソース
 
 - プロジェクトサイト：<https://crosspoint.iamcheyan.com/>
 - リリース：<https://github.com/iamcheyan/crosspoint-reader/releases>
+- X3 ファームウェアのダウンロードと導入方法：[docs/x3-firmware-download.md](docs/x3-firmware-download.md)
 - ソースと Issue：<https://github.com/iamcheyan/crosspoint-reader>
 
 ### 現在の機能

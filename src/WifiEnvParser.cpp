@@ -25,8 +25,10 @@ bool parseWifiEnv(std::string_view input, WifiEnvCredentials& out) {
       return false;
     }
   }
-  if (!hasSsid || !hasPassword || result.ssid.empty() || result.ssid.size() > 32 ||
-      result.password.size() > 64 || (!result.password.empty() && result.password.size() < 8)) return false;
+  if (!hasSsid || !hasPassword || result.ssid.empty() || result.ssid.size() > 32 || result.password.size() > 64 ||
+      (!result.password.empty() && result.password.size() < 8)) {
+    return false;
+  }
   out = std::move(result);
   return true;
 }

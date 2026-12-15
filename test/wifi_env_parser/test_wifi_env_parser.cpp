@@ -1,6 +1,7 @@
-#include "WifiEnvParser.h"
 #include <cassert>
 #include <string>
+
+#include "WifiEnvParser.h"
 
 int main() {
   WifiEnvCredentials c;

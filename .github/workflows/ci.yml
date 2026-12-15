@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -97,6 +98,8 @@ jobs:
         include:
           - env: default
             asset: firmware.bin
+          - env: gh_release_rc
+            asset: firmware-x3-rc.bin
           - env: sticky
             asset: firmware-sticky.bin
           - env: x4pro
@@ -166,7 +169,42 @@ jobs:
       - name: Build ${{ matrix.env }} firmware
         run: |
           set -euo pipefail
-          pio run -e ${{ matrix.env }} | tee pio.log
+          CROSSPOINT_RC_HASH="${GITHUB_SHA::8}" pio run -e ${{ matrix.env }} | tee pio.log
+
+      - name: Prepare X3 release bundle
+        if: matrix.env == 'gh_release_rc'
+        run: |
+          set -euo pipefail
+          mkdir -p dist/x3
+          cp .pio/build/gh_release_rc/firmware.bin dist/x3/firmware.bin
+          python3 scripts/build_release_license.py --env gh_release_rc \
+            --repository "$GITHUB_REPOSITORY" --output dist/x3/LICENSE
+          cp docs/x3-firmware-download.md dist/x3/INSTALL.md
+          cp .github/x3-release-notes.md dist/x3/RELEASE-NOTES.md
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          p = Path('dist/x3/firmware.bin')
+          assert p.read_bytes()[0] == 0xE9, 'Not an ESP application image'
+          assert 0 < p.stat().st_size <= 6553600, 'X3 application slot exceeded'
+          Path('dist/x3/BUILD.json').write_text(json.dumps({
+              'repository': os.environ['GITHUB_REPOSITORY'],
+              'commit': os.environ['GITHUB_SHA'],
+              'environment': 'gh_release_rc',
+              'run_id': os.environ['GITHUB_RUN_ID'],
+              'run_attempt': os.environ['GITHUB_RUN_ATTEMPT'],
+              'device_acceptance': 'not verified on physical X3',
+              'firmware_bytes': p.stat().st_size,
+          }, indent=2) + '\n')
+          PY
+
+      - name: Upload commit-scoped X3 release bundle
+        if: matrix.env == 'gh_release_rc'
+        uses: actions/upload-artifact@v6
+        with:
+          name: x3-release-${{ github.sha }}
+          path: dist/x3/
+          if-no-files-found: error
 
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v6
@@ -252,3 +290,68 @@ jobs:
         run: exit 1
       - name: Success
         run: exit 0
+
+  publish-x3:
+    name: Publish X3 test firmware
+    needs: test-status
+    if: >-
+      needs.test-status.result == 'success' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Download this commit's X3 bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: x3-release-${{ github.sha }}
+          path: dist/x3
+
+      - name: Name version and verify provenance
+        id: version
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import configparser, json, os
+          from pathlib import Path
+          c = configparser.ConfigParser(interpolation=None)
+          c.read('platformio.ini')
+          version = c['crosspoint']['version']
+          sha = os.environ['GITHUB_SHA']
+          tag = f"v{version}-x3-dev.{os.environ['GITHUB_RUN_ID']}.{os.environ['GITHUB_RUN_ATTEMPT']}-{sha[:8]}"
+          d = Path('dist/x3')
+          build = json.loads((d / 'BUILD.json').read_text())
+          assert build['commit'] == sha
+          assert build['environment'] == 'gh_release_rc'
+          firmware = d / 'firmware.bin'
+          assert firmware.stat().st_size == build['firmware_bytes']
+          assert firmware.read_bytes()[0] == 0xE9
+          assert 0 < firmware.stat().st_size <= 6553600
+          firmware.rename(d / f'crosspoint-{tag[1:]}-x3-x4.bin')
+          for name in ('LICENSE', 'INSTALL.md', 'RELEASE-NOTES.md'):
+              assert (d / name).stat().st_size > 0
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              out.write(f'tag={tag}\n')
+          PY
+          (cd dist/x3 && sha256sum crosspoint-*.bin LICENSE INSTALL.md BUILD.json RELEASE-NOTES.md > SHA256SUMS)
+          {
+            cat dist/x3/RELEASE-NOTES.md
+            printf '\nSource commit: `%s`\n' "$GITHUB_SHA"
+            printf 'Build: https://github.com/%s/actions/runs/%s\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+          } > dist/notes.md
+
+      - name: Publish immutable prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release create "$RELEASE_TAG" dist/x3/* \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "X3 test firmware $RELEASE_TAG" --prerelease --latest=false \
+            --notes-file dist/notes.md

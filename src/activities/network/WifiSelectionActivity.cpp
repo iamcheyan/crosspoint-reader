@@ -156,10 +156,10 @@ void WifiSelectionActivity::onEnter() {
 
   // A user-supplied SD configuration takes priority without changing stored credentials.
   {
-    std::string contents;
     WifiEnvCredentials env;
     bool valid = false;
     {
+      std::string contents;
       RenderLock lock(*this);
       if (Storage.readFileToString("WIFI", "/wifi.env", 512, contents)) {
         valid = parseWifiEnv(contents, env);
