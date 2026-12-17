@@ -88,7 +88,9 @@ class WifiSelectionActivity final : public Activity, private UiAppHost {
 
   // Whether to attempt auto-connect on entry
   const bool allowAutoConnect;
+  bool savedOnly = false;
   bool allowAutomaticCjkFontDownload;
+  void (*connectionObserver)(bool) = nullptr;
 
   // Whether we are attempting to auto-connect or auto-scan saved networks.
   bool autoConnecting = false;
@@ -149,6 +151,8 @@ class WifiSelectionActivity final : public Activity, private UiAppHost {
   void onComplete(bool connected);
 
  public:
+  void useSavedNetworksOnly() { savedOnly = true; }
+  void setConnectionObserver(void (*observer)(bool)) { connectionObserver = observer; }
   explicit WifiSelectionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool autoConnect = true,
                                  bool automaticCjkFontDownload = true);
   void onEnter() override;

@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cstring>
 
+#include "CjkFontPolicy.h"
 #include "CrossPointSettings.h"
 
 FontInstaller::FontInstaller(const SdCardFontRegistry& registry) : registry_(registry) {}
@@ -58,6 +59,27 @@ bool FontInstaller::isValidCpfontFilename(const char* name) { return isValidFont
 
 bool FontInstaller::isValidVectorFontFilename(const char* name) {
   return isValidFontFilenameWithExt(name, ".ttf") || isValidFontFilenameWithExt(name, ".otf");
+}
+
+FontInstaller::Error FontInstaller::createNewFamilyDir(const char* familyName, char* dirPath, size_t dirPathSize) {
+  if (!isValidFamilyName(familyName)) return Error::INVALID_FAMILY_NAME;
+  const char* roots[] = {SdCardFontRegistry::FONTS_DIR_HIDDEN, SdCardFontRegistry::FONTS_DIR_VISIBLE};
+  const char* extensions[] = {"", ".ttf", ".otf", ".ttc"};
+  for (const char* root : roots) {
+    for (const char* ext : extensions) {
+      char path[160];
+      if (snprintf(path, sizeof(path), "%s/%s%s", root, familyName, ext) >= static_cast<int>(sizeof(path)))
+        return Error::INVALID_FAMILY_NAME;
+      if (Storage.exists(path)) return Error::FAMILY_EXISTS;
+    }
+  }
+  const char* root = SdCardFontRegistry::defaultWriteRoot();
+  if (snprintf(dirPath, dirPathSize, "%s/%s", root, familyName) >= static_cast<int>(dirPathSize))
+    return Error::INVALID_FAMILY_NAME;
+  if (!Storage.exists(root) && !Storage.mkdir(root)) return Error::SD_WRITE_ERROR;
+  // Do not reuse a directory that appeared after the initial check.
+  if (Storage.exists(dirPath)) return Error::FAMILY_EXISTS;
+  return Storage.mkdir(dirPath) ? Error::OK : Error::SD_WRITE_ERROR;
 }
 
 bool FontInstaller::ensureFamilyDir(const char* familyName) {
@@ -117,7 +139,7 @@ void FontInstaller::buildFontPath(const char* family, const char* filename, char
   snprintf(outBuf, outBufSize, "%s/%s/%s", root, family, filename);
 }
 
-FontInstaller::Error FontInstaller::deleteFamily(const char* familyName) {
+FontInstaller::Error FontInstaller::deleteFamily(const char* familyName, const bool userRequested) {
   if (!isValidFamilyName(familyName)) {
     return Error::INVALID_FAMILY_NAME;
   }
@@ -144,10 +166,18 @@ FontInstaller::Error FontInstaller::deleteFamily(const char* familyName) {
   }
   (void)removedAny;
 
-  // If this was the active font, clear the setting
-  if (strcmp(SETTINGS.sdFontFamilyName, familyName) == 0) {
+  const bool wasSelected = strcmp(SETTINGS.sdFontFamilyName, familyName) == 0;
+  if (userRequested) {
+    SETTINGS.cjkAutoFontSuppressed |= cjk_font_policy::suppressionBit(familyName);
+    if (wasSelected) SETTINGS.readerFontExplicit = true;
+  }
+
+  // Persist fallback and suppression together, after successful removal.
+  if (wasSelected) {
     SETTINGS.clearSdFontFamily();
     LOG_DBG("FONT", "Cleared active SD font (deleted family: %s)", familyName);
+  } else if (userRequested) {
+    SETTINGS.saveToFile();
   }
 
   return Error::OK;

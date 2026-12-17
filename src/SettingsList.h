@@ -67,12 +67,14 @@ inline SettingInfo buildFontFamilySetting(const SdCardFontRegistry* registry) {
     if (v < CrossPointSettings::BUILTIN_FONT_COUNT) {
       SETTINGS.fontFamily = v;
       SETTINGS.sdFontFamilyName[0] = '\0';
+      SETTINGS.readerFontExplicit = true;
     } else if (registry) {
       const size_t sdIdx = v - CrossPointSettings::BUILTIN_FONT_COUNT;
       const auto& families = registry->getFamilies();
       if (sdIdx < families.size()) {
         strncpy(SETTINGS.sdFontFamilyName, families[sdIdx].name.c_str(), sizeof(SETTINGS.sdFontFamilyName) - 1);
         SETTINGS.sdFontFamilyName[sizeof(SETTINGS.sdFontFamilyName) - 1] = '\0';
+        SETTINGS.readerFontExplicit = true;
       }
     }
   };

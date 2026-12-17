@@ -66,8 +66,8 @@ class HttpDownloader {
 
   /**
    * Authentication and response inspection options for fetchUrl/postForm.
-   * `bearer`, when set, sends "Authorization: Bearer <token>" and overrides
-   * Basic credentials. `statusOut` receives the final HTTP status (0 when the
+   * `bearer`, when set, adds its value to the request and takes precedence
+   * over username/password authentication. `statusOut` receives the final HTTP status (0 when the
    * request never reached a response). `captureErrorBody` also streams a 401
    * response body to the callback — OPDS authentication documents are served
    * as 401 bodies.
@@ -101,17 +101,19 @@ class HttpDownloader {
 
   /**
    * Download a file to the SD card with optional credentials. `headers` are
-   * added to the request (e.g. a Bearer Authorization), alongside any Basic
+   * added to the request (e.g. an extra auth header), alongside any Basic
    * auth derived from username/password.
    *
    * downgradeRedirectsToHttp rewrites followed redirect targets from https to
    * http so the bulk transfer skips a second TLS session (and its ~17KB record
    * buffer — the OOM site on low-heap C3 boards).
+   * maxBytes, when nonzero, rejects a chunk before writing beyond that budget.
    */
   static DownloadError downloadToFile(const std::string& url, const std::string& destPath,
                                       ProgressCallback progress = nullptr, const bool* cancelFlag = nullptr,
                                       const std::string& username = "", const std::string& password = "",
-                                      const std::vector<Header>& headers = {}, bool downgradeRedirectsToHttp = false);
+                                      const std::vector<Header>& headers = {}, bool downgradeRedirectsToHttp = false,
+                                      size_t maxBytes = 0);
 
   /**
    * POST a body (e.g. an LCP license to the fulfillment service) and stream

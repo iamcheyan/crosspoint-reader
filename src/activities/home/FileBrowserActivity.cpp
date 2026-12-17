@@ -228,6 +228,10 @@ void FileBrowserActivity::onEnter() {
     nav.selected = static_cast<int>(findEntry(fileName));
   } else {
     loadFiles();
+    if (mode == Mode::PickFirmware) {
+      const auto update = std::find(files.begin(), files.end(), "update.bin");
+      if (update != files.end()) nav.selected = static_cast<int>(update - files.begin());
+    }
   }
 }
 

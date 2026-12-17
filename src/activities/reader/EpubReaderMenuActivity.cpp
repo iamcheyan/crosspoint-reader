@@ -10,6 +10,8 @@
 #include "MappedInputManager.h"
 #include "ReaderUtils.h"
 #include "components/UITheme.h"
+#include "later/LaterReadingStore.h"
+#include "later/LaterReadingText.h"
 #include "util/PluginEvents.h"
 #include "util/SlideSwitch.h"
 
@@ -19,15 +21,20 @@ EpubReaderMenuActivity::EpubReaderMenuActivity(GfxRenderer& renderer, MappedInpu
                                                const std::string& title, const int currentPage, const int totalPages,
                                                const int bookProgressPercent, const uint8_t currentOrientation,
                                                const bool hasFootnotes, const bool hasBookmarks,
-                                               const bool hasClippings, MenuAction& selectedAction)
+                                               const bool hasClippings, MenuAction& selectedAction,
+                                               const bool isLaterBody, const bool rubyShown,
+                                               const bool isLaterTranslation)
     : UiListActivity("EpubReaderMenu", renderer, mappedInput),
       selectedAction(selectedAction),
+      rubyShown(rubyShown),
+      isLaterTranslation(isLaterTranslation),
       title(title),
       pendingOrientation(currentOrientation),
       currentPage(currentPage),
       totalPages(totalPages),
       bookProgressPercent(bookProgressPercent) {
-  buildMenuItems(menuItems, hasFootnotes, hasBookmarks, hasClippings);
+  if (isLaterBody || isLaterTranslation) LATER_READING.ensureStateLoaded();
+  buildMenuItems(menuItems, hasFootnotes, hasBookmarks, hasClippings, isLaterBody, isLaterTranslation);
   buildMenuRowItems();
 }
 
@@ -55,14 +62,20 @@ void EpubReaderMenuActivity::onExit() {
 void EpubReaderMenuActivity::buildMenuRowItems() {
   for (size_t i = 0; i < menuItems.size() && i < MAX_MENU_ITEMS; i++) {
     fui::ListItem item;
-    item.label = I18N.get(menuItems[i].labelId);
+    item.label = menuItems[i].action == MenuAction::LATER_TRANSLATION_LANGUAGE
+                     ? later::uiText(later::UiText::TranslationLanguage)
+                 : menuItems[i].action == MenuAction::TOGGLE_LATER_RUBY ? later::uiText(later::UiText::Ruby)
+                 : menuItems[i].action == MenuAction::TOGGLE_LATER_TRANSLATION
+                     ? later::uiText(isLaterTranslation ? later::UiText::Body : later::UiText::Translation)
+                     : I18N.get(menuItems[i].labelId);
     item.actionValue = static_cast<int16_t>(i);
     menuRowItems[i] = item;
   }
 }
 
 void EpubReaderMenuActivity::buildMenuItems(std::vector<MenuItem>& items, const bool hasFootnotes,
-                                            const bool hasBookmarks, const bool hasClippings) {
+                                            const bool hasBookmarks, const bool hasClippings, const bool isLaterBody,
+                                            const bool isLaterTranslation) {
   items.clear();
   items.reserve(MAX_MENU_ITEMS);
   items.push_back({MenuAction::SELECT_CHAPTER, StrId::STR_SELECT_CHAPTER});
@@ -104,6 +117,11 @@ void EpubReaderMenuActivity::buildMenuItems(std::vector<MenuItem>& items, const 
   }
   items.push_back({MenuAction::DELETE_CACHE, StrId::STR_DELETE_CACHE});
   items.push_back({MenuAction::TEXT_SETTINGS, StrId::STR_TEXT_SETTINGS});
+  if (isLaterBody) items.push_back({MenuAction::TOGGLE_LATER_RUBY, StrId::STR_TEXT_SETTINGS});
+  if (isLaterBody || isLaterTranslation) {
+    items.push_back({MenuAction::TOGGLE_LATER_TRANSLATION, StrId::STR_TEXT_SETTINGS});
+    items.push_back({MenuAction::LATER_TRANSLATION_LANGUAGE, StrId::STR_TEXT_SETTINGS});
+  }
 }
 
 void EpubReaderMenuActivity::toggleBluetooth() {
@@ -136,6 +154,20 @@ void EpubReaderMenuActivity::activateIndex(const int index) {
   nav.selected = index;
 
   const auto selectedAction = menuItems[index].action;
+  if (selectedAction == MenuAction::LATER_TRANSLATION_LANGUAGE) {
+    const char* languages[] = {"中文", "English"};
+    const int selected = std::string(LATER_READING.translationLanguage()) == "en" ? 1 : 0;
+    optionPopup.show(later::uiText(later::UiText::TranslationLanguage), languages, 2, selected, [this](int index) {
+      if (index >= 0 && index < 2 && !LATER_READING.setTranslationEnglish(index == 1)) {
+        const char* options[] = {tr(STR_BACK)};
+        optionPopup.showMessage("", tr(STR_LATER_SAVE_FAILED), options, 1, 0, [](int) {});
+      }
+      requestUpdate();
+    });
+    requestUpdate();
+    return;
+  }
+
   if (selectedAction == MenuAction::ROTATE_SCREEN) {
     optionPopup.show(StrId::STR_ORIENTATION, orientationLabels.data(), static_cast<int>(orientationLabels.size()),
                      pendingOrientation, [this](int idx) {
@@ -230,7 +262,11 @@ void EpubReaderMenuActivity::buildScreen(UiScreen& screen) {
   // buildMenuRowItems()); only rows with live values need refreshing here.
   for (size_t i = 0; i < menuItems.size(); i++) {
     const auto action = menuItems[i].action;
-    if (action == MenuAction::ROTATE_SCREEN) {
+    if (action == MenuAction::LATER_TRANSLATION_LANGUAGE) {
+      menuRowItems[i].value = std::string(LATER_READING.translationLanguage()) == "en" ? "English" : "中文";
+    } else if (action == MenuAction::TOGGLE_LATER_RUBY) {
+      menuRowItems[i].value = later::uiText(rubyShown ? later::UiText::ShowingRuby : later::UiText::HiddenRuby);
+    } else if (action == MenuAction::ROTATE_SCREEN) {
       menuRowItems[i].value = I18N.get(orientationLabels[pendingOrientation]);
     } else if (action == MenuAction::AUTO_PAGE_TURN) {
       menuRowItems[i].value = pageTurnLabels[selectedPageTurnOption];

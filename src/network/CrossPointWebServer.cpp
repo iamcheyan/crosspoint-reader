@@ -1874,8 +1874,8 @@ void CrossPointWebServer::handlePostOpdsServer() {
     }
     const auto* existing = OPDS_STORE.getServer(static_cast<size_t>(idx));
     // Preserve existing password if not explicitly provided
-    if (!hasPasswordField && existing) password = existing->password;
-    opdsServer.password = password;
+    if (!hasPasswordField && existing) password.assign(existing->password);
+    opdsServer.password.assign(password);
 
     for (size_t i = 0; i < OpdsServer::MAX_CUSTOM_HEADERS; i++) {
       if (hasHeadersField) {
@@ -1896,7 +1896,7 @@ void CrossPointWebServer::handlePostOpdsServer() {
     OPDS_STORE.updateServer(static_cast<size_t>(idx), opdsServer);
     LOG_DBG("WEB", "Updated OPDS server at index %d", idx);
   } else {
-    opdsServer.password = password;
+    opdsServer.password.assign(password);
 
     if (hasHeadersField) {
       for (size_t i = 0; i < OpdsServer::MAX_CUSTOM_HEADERS; i++) {
@@ -2021,7 +2021,7 @@ void CrossPointWebServer::handlePostWifiNetwork() {
 
     const std::string oldSsid = credential->ssid;
     if (!hasPasswordField) {
-      password = credential->password;
+      password.assign(credential->password);
     }
 
     bool ok = true;
@@ -3394,14 +3394,23 @@ void CrossPointWebServer::handleFontUploadData() {
       }
 
       char path[128];
-      FontInstaller::buildFontPath(family.c_str(), filename.c_str(), path, sizeof(path));
-      fontUpload.filePath = path;
-
-      if (!Storage.openFileForWrite("WEB", path, fontUpload.file)) {
-        LOG_ERR("WEB", "Failed to open font file for write: %s", path);
+      const char* root = SdCardFontRegistry::findFamilyRoot(family.c_str());
+      if (!root) root = SdCardFontRegistry::defaultWriteRoot();
+      if (strlen(root) + family.length() + filename.length() + 3 > sizeof(path)) {
+        LOG_ERR("WEB", "Font upload path too long");
         fontUpload.buffer.reset();
         break;
       }
+      FontInstaller::buildFontPath(family.c_str(), filename.c_str(), path, sizeof(path));
+
+      // Exclusive creation prevents both truncation and cleanup of an existing file.
+      fontUpload.file = Storage.open(path, O_WRONLY | O_CREAT | O_EXCL);
+      if (!fontUpload.file) {
+        LOG_ERR("WEB", "Failed to create new font file: %s", path);
+        fontUpload.buffer.reset();
+        break;
+      }
+      fontUpload.filePath = path;
 
       fontUpload.valid = true;
       LOG_DBG("WEB", "Font upload started: %s -> %s", filename.c_str(), path);
@@ -3519,7 +3528,7 @@ void CrossPointWebServer::handleFontDelete() {
 
   const char* familyName = doc["family"];
   FontInstaller installer(sdFontSystem.registry());
-  auto result = installer.deleteFamily(familyName);
+  auto result = installer.deleteFamily(familyName, /*userRequested=*/true);
 
   if (result == FontInstaller::Error::OK) {
     sdFontSystem.markRegistryDirty();

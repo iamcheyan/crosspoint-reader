@@ -61,6 +61,9 @@
 #include "clippings/ClippingsManager.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "later/LaterReadingEpub.h"
+#include "later/LaterReadingStore.h"
+#include "later/LaterReadingText.h"
 #include "sync/SyncEngine.h"
 #include "util/BookmarkUtil.h"
 #include "util/ButtonNavigator.h"
@@ -266,7 +269,18 @@ EpubReaderActivity::~EpubReaderActivity() {
   }
 }
 
+static bool isLaterBody(const std::string& path) {
+  return !later::progressDir(path).empty() && (path.ends_with("-body.epub") || path.ends_with("-body-ruby.epub"));
+}
+
+static bool isLaterTranslation(const std::string& path) {
+  return !later::progressDir(path).empty() &&
+         (path.ends_with("-translation-zh-Hans.epub") || path.ends_with("-translation-ja.epub") ||
+          path.ends_with("-translation-en.epub"));
+}
+
 bool EpubReaderActivity::loadBook() {
+  if (!later::upgradeArticleCache(bookPath)) return false;
   auto loadedEpub = makeUniqueNoThrow<Epub>(bookPath, "/.crosspoint");
   if (!loadedEpub) {
     LOG_ERR("ERS", "Failed to allocate EPUB object");
@@ -306,10 +320,23 @@ bool EpubReaderActivity::loadBook() {
   epub->setupCacheDir();
 
   bool progressLoaded = false;
-  HalFile f;
-  if (Storage.openFileForRead("ERS", epub->getCachePath() + "/progress.bin", f)) {
-    uint8_t data[10];
-    int dataSize = f.read(data, sizeof(data));
+  uint8_t data[10];
+  const bool shared = later::loadProgress(epub->getPath(), data);
+  int dataSize = shared ? 10 : 0;
+  if (!shared) {
+    HalFile f;
+    if (Storage.openFileForRead("ERS", epub->getCachePath() + "/progress.bin", f)) {
+      dataSize = f.read(data, sizeof(data));
+    }
+  }
+  const bool needsFallback = dataSize != 4 && dataSize != 6 && dataSize != 10;
+  if (needsFallback) {
+    dataSize = later::loadLegacyProgress(epub->getPath(), data, [](const std::string& path) {
+      // findCachePath can move the old cache and delete its sections.
+      return Epub::makeCachePath(path, "/.crosspoint", path);
+    });
+  }
+  if (dataSize > 0) {
     if (dataSize == 4 || dataSize == 6 || dataSize == 10) {
       progressLoaded = true;
       currentSpineIndex = data[0] + (data[1] << 8);
@@ -329,6 +356,8 @@ bool EpubReaderActivity::loadBook() {
                                 (static_cast<uint32_t>(data[8]) << 16) | (static_cast<uint32_t>(data[9]) << 24);
     }
   }
+
+  if (shared || (needsFallback && dataSize == 10)) laterResumeOffset = cachedVisibleTextOffset;
 
   // Only a book with no saved position starts at the text reference; a reader
   // who paged back into spine 0 stays there.
@@ -384,22 +413,24 @@ void EpubReaderActivity::openReaderMenu() {
   const ChapterPosition position = chapterPosition();
   const int bookProgressPercent = bookPercentFor(position);
 
-  startActivityForResult(std::make_unique<EpubReaderMenuActivity>(
-                             renderer, mappedInput, epub->getTitle(), position.displayPage(), position.totalPages,
-                             bookProgressPercent, SETTINGS.orientation, !currentPageFootnotes.empty(),
-                             !cachedBookmarks.empty(), CLIPPINGS.hasClippings(), selectedMenuAction),
-                         [this](const ActivityResult& result) {
-                           const auto& menu = std::get<MenuResult>(result.data);
+  startActivityForResult(
+      std::make_unique<EpubReaderMenuActivity>(
+          renderer, mappedInput, epub->getTitle(), position.displayPage(), position.totalPages, bookProgressPercent,
+          SETTINGS.orientation, !currentPageFootnotes.empty(), !cachedBookmarks.empty(), CLIPPINGS.hasClippings(),
+          selectedMenuAction, isLaterBody(epub->getPath()), epub->getPath().ends_with("-body-ruby.epub"),
+          isLaterTranslation(epub->getPath())),
+      [this](const ActivityResult& result) {
+        const auto& menu = std::get<MenuResult>(result.data);
 
-                           if (SETTINGS.orientation != menu.orientation) {
-                             applyOrientation(menu.orientation);
-                           }
+        if (SETTINGS.orientation != menu.orientation) {
+          applyOrientation(menu.orientation);
+        }
 
-                           toggleAutoPageTurn(menu.pageTurnOption);
-                           if (!result.isCancelled) {
-                             onReaderMenuConfirm(static_cast<EpubReaderMenuActivity::MenuAction>(menu.action));
-                           }
-                         });
+        toggleAutoPageTurn(menu.pageTurnOption);
+        if (!result.isCancelled) {
+          onReaderMenuConfirm(static_cast<EpubReaderMenuActivity::MenuAction>(menu.action));
+        }
+      });
 }
 
 // Runs on the render task, under its lock, right before every chapter build. The page turner's
@@ -1289,6 +1320,97 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
   };
 
   switch (action) {
+    case EpubReaderMenuActivity::MenuAction::TOGGLE_LATER_RUBY: {
+      const std::string path = epub->getPath();
+      auto showFailure = [this] {
+        const char* options[] = {I18N.get(StrId::STR_OK_BUTTON)};
+        loadFailurePopup.showMessage("", later::uiText(later::UiText::RubyFailed), options, 1, 0,
+                                     [this](int) { requestUpdate(); });
+        requestUpdate();
+      };
+      if (!isLaterBody(path) || !section) {
+        showFailure();
+        break;
+      }
+      const bool showRuby = path.ends_with("-body.epub");
+      later::ArticleSummary article;
+      article.id = later::parseArticlePath(path).id;
+      const std::string json = path.substr(0, path.rfind("/articles/") + 10) + article.id + ".json";
+      const std::string target = later::articleEpubPath(json, article, later::ArticleView::Body, showRuby, "");
+      std::string error;
+      if (!Storage.exists(target.c_str()) &&
+          !later::buildArticleEpub(json, target, later::ArticleView::Body, showRuby, "", error)) {
+        LOG_ERR("LATER", "EPUB generation failed: %s", error.c_str());
+        showFailure();
+        break;
+      }
+      {
+        RenderLock lock;
+        if (!section || !saveProgress(currentSpineIndex, section->currentPage, section->estimatedTotalPages()) ||
+            !LATER_READING.setRubyEnabled(showRuby)) {
+          showFailure();
+          LOG_ERR("LATER", "Could not save shared position or furigana setting");
+          break;
+        }
+      }
+      if (returnToArticle) {
+        setResult(FilePathResult{target});
+        finish();
+      } else {
+        activityManager.goToReader(target);
+      }
+      break;
+    }
+    case EpubReaderMenuActivity::MenuAction::TOGGLE_LATER_TRANSLATION: {
+      const std::string path = epub->getPath();
+      const bool toTranslation = isLaterBody(path);
+      if ((!toTranslation && !isLaterTranslation(path)) || !section) break;
+      later::ArticleSummary article;
+      article.id = later::parseArticlePath(path).id;
+      const std::string json = path.substr(0, path.rfind("/articles/") + 10) + article.id + ".json";
+      if (!LATER_READING.ensureStateLoaded()) {
+        const char* options[] = {I18N.get(StrId::STR_OK_BUTTON)};
+        loadFailurePopup.showMessage("", later::uiText(later::UiText::LoadFailed), options, 1, 0,
+                                     [this](int) { requestUpdate(); });
+        requestUpdate();
+        break;
+      }
+      const auto language = LATER_READING.translationLanguage();
+      const auto view = toTranslation ? later::ArticleView::Translation : later::ArticleView::Body;
+      const bool ruby = !toTranslation && LATER_READING.rubyEnabled();
+      const auto target = later::articleEpubPath(json, article, view, ruby, language);
+      std::string error;
+      if ((toTranslation || !Storage.exists(target.c_str())) &&
+          !later::buildArticleEpub(json, target, view, ruby, language, error)) {
+        const char* options[] = {I18N.get(StrId::STR_OK_BUTTON)};
+        loadFailurePopup.showMessage(
+            "",
+            later::uiText(error == "translation-unavailable" ? later::UiText::TranslationUnavailable
+                                                             : later::UiText::EpubFailed),
+            options, 1, 0, [this](int) { requestUpdate(); });
+        requestUpdate();
+        break;
+      }
+      bool saved;
+      {
+        RenderLock lock;
+        saved = section && saveProgress(currentSpineIndex, section->currentPage, section->estimatedTotalPages());
+      }
+      if (!saved) {
+        const char* options[] = {I18N.get(StrId::STR_OK_BUTTON)};
+        loadFailurePopup.showMessage("", later::uiText(later::UiText::SaveFailed), options, 1, 0,
+                                     [this](int) { requestUpdate(); });
+        requestUpdate();
+        break;
+      }
+      if (returnToArticle) {
+        setResult(FilePathResult{target});
+        finish();
+      } else {
+        activityManager.goToReader(target);
+      }
+      break;
+    }
     case EpubReaderMenuActivity::MenuAction::SELECT_CHAPTER: {
       int tocIndex;
       // Release the section while the chapter list is up (mirrors the
@@ -1404,7 +1526,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
           }
         }
       }
-      onGoHome();
+      leaveReader();
       return;
     }
     case EpubReaderMenuActivity::MenuAction::SCREENSHOT: {
@@ -1823,7 +1945,7 @@ void EpubReaderActivity::renderBook() {
     partialRebuildStartFailed = false;
 
     const bool cacheLoaded = section->loadSectionFile(renderSpec);
-    if (cacheLoaded) {
+    if (cacheLoaded && !laterResumeOffset.has_value()) {
       cachedChapterTotalPageCount = 0;
       cachedVisibleTextOffset.reset();
     }
@@ -1867,8 +1989,9 @@ void EpubReaderActivity::renderBook() {
         const bool anchorJump = !pendingAnchor.empty();
 
         if (section->isPartial() &&
-            (anchorJump ? section->getPageForAnchor(pendingAnchor).has_value()
-                        : target + PARTIAL_REBUILD_START_MARGIN < static_cast<int>(section->pageCount))) {
+            (anchorJump               ? section->getPageForAnchor(pendingAnchor).has_value()
+             : offsetJump.has_value() ? section->getPageForVisibleTextOffset(*offsetJump).has_value()
+                                      : target + PARTIAL_REBUILD_START_MARGIN < static_cast<int>(section->pageCount))) {
           LOG_DBG("ERS", "Partial covers target %d of %d; deferring extension build", target, section->pageCount);
         } else {
           const size_t spineBytes =
@@ -2196,6 +2319,14 @@ bool EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageC
     offset = (currentPage == section->currentPage && currentPageVisibleOffset.has_value())
                  ? currentPageVisibleOffset
                  : section->getVisibleTextOffsetForPage(static_cast<uint16_t>(currentPage));
+  }
+  // A different ruby layout can start this page earlier. Do not drift on every reopen.
+  if (laterResumeOffset && section && offset) {
+    if (section->getPageForVisibleTextOffset(*laterResumeOffset) == currentPage) {
+      offset = laterResumeOffset;
+    } else {
+      laterResumeOffset.reset();
+    }
   }
   return EpubReaderUtils::saveProgress(*epub, spineIndex, currentPage, pageCount, offset);
 }
@@ -3309,9 +3440,11 @@ void EpubReaderActivity::applyReaderTextSettings() {
 // The More panel carries everything the classic list menu offers except the
 // two entries that have their own tool (chapters -> Contents, text -> Text).
 void EpubReaderActivity::buildMoreActions() {
+  if (isLaterBody(epub->getPath()) || isLaterTranslation(epub->getPath())) LATER_READING.ensureStateLoaded();
   using MA = EpubReaderMenuActivity::MenuAction;
   EpubReaderMenuActivity::buildMenuItems(moreItems, !currentPageFootnotes.empty(), !cachedBookmarks.empty(),
-                                         CLIPPINGS.hasClippings());
+                                         CLIPPINGS.hasClippings(), isLaterBody(epub->getPath()),
+                                         isLaterTranslation(epub->getPath()));
   moreItems.erase(std::remove_if(moreItems.begin(), moreItems.end(),
                                  [](const auto& item) {
                                    return item.action == MA::SELECT_CHAPTER || item.action == MA::TEXT_SETTINGS;
@@ -3320,7 +3453,14 @@ void EpubReaderActivity::buildMoreActions() {
 }
 
 std::string EpubReaderActivity::moreRowName(int row) const {
-  return row >= 0 && row < static_cast<int>(moreItems.size()) ? I18N.get(moreItems[row].labelId) : "";
+  if (row < 0 || row >= static_cast<int>(moreItems.size())) return "";
+  if (moreItems[row].action == EpubReaderMenuActivity::MenuAction::LATER_TRANSLATION_LANGUAGE)
+    return later::uiText(later::UiText::TranslationLanguage);
+  if (moreItems[row].action == EpubReaderMenuActivity::MenuAction::TOGGLE_LATER_TRANSLATION)
+    return later::uiText(isLaterTranslation(epub->getPath()) ? later::UiText::Body : later::UiText::Translation);
+  return moreItems[row].action == EpubReaderMenuActivity::MenuAction::TOGGLE_LATER_RUBY
+             ? later::uiText(later::UiText::Ruby)
+             : I18N.get(moreItems[row].labelId);
 }
 
 std::string EpubReaderActivity::moreRowValue(int row) const {
@@ -3330,6 +3470,11 @@ std::string EpubReaderActivity::moreRowValue(int row) const {
   static_assert(std::size(kOrient) == CrossPointSettings::ORIENTATION_COUNT, "orientation labels");
   if (row < 0 || row >= static_cast<int>(moreItems.size())) return "";
   switch (moreItems[row].action) {
+    case MA::LATER_TRANSLATION_LANGUAGE:
+      return std::string(LATER_READING.translationLanguage()) == "en" ? "English" : "中文";
+    case MA::TOGGLE_LATER_RUBY:
+      return later::uiText(epub->getPath().ends_with("-body-ruby.epub") ? later::UiText::ShowingRuby
+                                                                        : later::UiText::HiddenRuby);
     case MA::ROTATE_SCREEN:
       return I18N.get(kOrient[SETTINGS.orientation % CrossPointSettings::ORIENTATION_COUNT]);
     case MA::AUTO_PAGE_TURN:
@@ -3351,6 +3496,20 @@ void EpubReaderActivity::activateMoreRow(int row) {
   const auto action = moreItems[row].action;
   // In-place toggles keep the panel open and re-render the page beneath it.
   switch (action) {
+    case MA::LATER_TRANSLATION_LANGUAGE: {
+      LATER_READING.ensureStateLoaded();
+      const char* languages[] = {"中文", "English"};
+      const int selected = std::string(LATER_READING.translationLanguage()) == "en" ? 1 : 0;
+      overlayPopup.show(later::uiText(later::UiText::TranslationLanguage), languages, 2, selected, [this](int idx) {
+        if (idx >= 0 && idx < 2 && !LATER_READING.setTranslationEnglish(idx == 1)) {
+          const char* options[] = {tr(STR_BACK)};
+          overlayPopup.showMessage("", tr(STR_LATER_SAVE_FAILED), options, 1, 0, [](int) {});
+        }
+        requestUpdate();
+      });
+      paintOverlayPopup();
+      return;
+    }
     case MA::ROTATE_SCREEN: {
       static constexpr StrId kOrientIds[] = {StrId::STR_PORTRAIT, StrId::STR_LANDSCAPE_CW,
                                              StrId::STR_ORIENTATION_INVERTED, StrId::STR_LANDSCAPE_CCW};

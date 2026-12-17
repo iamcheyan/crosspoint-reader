@@ -16,15 +16,15 @@ struct LayoutInfo {
 // and append new layouts so SDK enum changes cannot reinterpret saved masks.
 inline constexpr LayoutInfo ALL[] = {
     {freeink::ui::KeyboardLayoutId::QwertyEn, Language::EN},
-    {freeink::ui::KeyboardLayoutId::AzertyFr, Language::FR},
-    {freeink::ui::KeyboardLayoutId::QwertzDe, Language::DE},
-    {freeink::ui::KeyboardLayoutId::SpanishEs, Language::ES},
-    {freeink::ui::KeyboardLayoutId::CyrillicRu, Language::RU},
-    {freeink::ui::KeyboardLayoutId::CyrillicUk, Language::UK},
-    {freeink::ui::KeyboardLayoutId::CyrillicBe, Language::BE},
-    {freeink::ui::KeyboardLayoutId::CyrillicKk, Language::KK},
-    {freeink::ui::KeyboardLayoutId::HebrewIl, Language::HE},
-    {freeink::ui::KeyboardLayoutId::ArabicAr, Language::AR},
+    {freeink::ui::KeyboardLayoutId::AzertyFr, Language::_COUNT},
+    {freeink::ui::KeyboardLayoutId::QwertzDe, Language::_COUNT},
+    {freeink::ui::KeyboardLayoutId::SpanishEs, Language::_COUNT},
+    {freeink::ui::KeyboardLayoutId::CyrillicRu, Language::_COUNT},
+    {freeink::ui::KeyboardLayoutId::CyrillicUk, Language::_COUNT},
+    {freeink::ui::KeyboardLayoutId::CyrillicBe, Language::_COUNT},
+    {freeink::ui::KeyboardLayoutId::CyrillicKk, Language::_COUNT},
+    {freeink::ui::KeyboardLayoutId::HebrewIl, Language::_COUNT},
+    {freeink::ui::KeyboardLayoutId::ArabicAr, Language::_COUNT},
 };
 inline constexpr uint8_t COUNT = sizeof(ALL) / sizeof(ALL[0]);
 static_assert(COUNT <= 16, "keyboard layout mask is uint16_t");

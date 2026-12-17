@@ -68,7 +68,12 @@ void Lyra3CoversTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, con
         renderer.drawRect(tileX + hPaddingInSelection, tileY + hPaddingInSelection, tileWidth - 2 * hPaddingInSelection,
                           Lyra3CoversMetrics::values.homeCoverHeight, true);
 
-        if (!hasCover) {
+        if (!recentBooks[i].excerpt.empty()) {
+          drawArticleCover(renderer,
+                           Rect{tileX + hPaddingInSelection, tileY + hPaddingInSelection,
+                                tileWidth - 2 * hPaddingInSelection, Lyra3CoversMetrics::values.homeCoverHeight},
+                           recentBooks[i]);
+        } else if (!hasCover) {
           // Render empty cover
           renderer.fillRect(tileX + hPaddingInSelection,
                             tileY + hPaddingInSelection + (Lyra3CoversMetrics::values.homeCoverHeight / 3),

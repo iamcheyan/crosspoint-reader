@@ -347,6 +347,7 @@ void TextSettingsActivity::applyFamily(int listIndex) {
   }
 
   if (currentFamilyIndex_ != listIndex) return;  // switch failed — keep the old size list
+  SETTINGS.readerFontExplicit = true;
 
   // The new family ships its own set of point sizes, and ensureLoaded() may have
   // snapped the selection into it, so the Size tab's list and its nav position
@@ -358,7 +359,8 @@ void TextSettingsActivity::applyFamily(int listIndex) {
 void TextSettingsActivity::activateRow(int row) {
   switch (tab_) {
     case Tab::Family:
-      if (row != currentFamilyIndex_ || (fonts_[row].isBuiltin && SETTINGS.sdFontFamilyName[0] != '\0')) {
+      if (!SETTINGS.readerFontExplicit || row != currentFamilyIndex_ ||
+          (fonts_[row].isBuiltin && SETTINGS.sdFontFamilyName[0] != '\0')) {
         applyFamily(row);
         // Persist immediately (like SettingsActivity's per-change saves): the
         // parent's result callback only runs on a normal finish(), so relying

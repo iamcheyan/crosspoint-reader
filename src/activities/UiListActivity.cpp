@@ -21,7 +21,7 @@ UiListActivity::UiListActivity(const char* name, GfxRenderer& renderer, MappedIn
 
 void UiListActivity::onEnter() {
   Activity::onEnter();
-  activeNav().reset();
+  activeNav().reset(initialSelection());
   resetUi();
   app.on(ACTION_ROW, &UiListActivity::rowActionTrampoline, this);
 #if FREEINK_CAP_TOUCH

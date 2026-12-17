@@ -211,7 +211,7 @@ void LyraTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std:
   const int tileHeight = rect.height;
   const int tileY = rect.y;
   const bool hasContinueReading = !recentBooks.empty();
-  if (coverWidth == 0) {
+  if (coverWidth == 0 || (hasContinueReading && !recentBooks.front().excerpt.empty())) {
     coverWidth = LyraMetrics::values.homeCoverHeight * 0.6;
   }
 
@@ -251,7 +251,12 @@ void LyraTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std:
       renderer.drawRect(tileX + hPaddingInSelection, tileY + hPaddingInSelection, coverWidth,
                         LyraMetrics::values.homeCoverHeight, true);
 
-      if (!hasCover) {
+      if (!book.excerpt.empty()) {
+        drawArticleCover(renderer,
+                         Rect{tileX + hPaddingInSelection, tileY + hPaddingInSelection, coverWidth,
+                              LyraMetrics::values.homeCoverHeight},
+                         book);
+      } else if (!hasCover) {
         drawCoverPlaceholder(renderer, Rect{tileX + hPaddingInSelection, tileY + hPaddingInSelection, coverWidth,
                                             LyraMetrics::values.homeCoverHeight});
       }

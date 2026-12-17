@@ -160,7 +160,7 @@ void WifiSelectionActivity::onEnter() {
   // Attempt to auto-connect to known networks. Try the last successful
   // network first for speed, then scan and try any visible saved networks by
   // signal strength. The user can interrupt this and show the scan result.
-  if (allowAutoConnect && savedCredentialCount != 0) {
+  if (allowAutoConnect && (savedCredentialCount != 0 || !envCredentials.empty())) {
     const std::string lastSsid = WIFI_STORE.getLastConnectedSsid();
     if (!lastSsid.empty()) {
       const auto cred = WIFI_STORE.findCredential(lastSsid);
@@ -173,6 +173,10 @@ void WifiSelectionActivity::onEnter() {
     return;
   }
 
+  if (savedOnly) {
+    onComplete(false);
+    return;
+  }
   // Fallback to scanning
   startWifiScan();
 }
@@ -453,10 +457,20 @@ bool WifiSelectionActivity::tryAutoConnectCredential(const WifiCredential& cred)
 
 bool WifiSelectionActivity::tryNextSavedNetworkFromScan() {
   for (const auto& network : networks) {
-    if (!network.hasSavedPassword || hasAttemptedAutoSsid(network.ssid)) {
-      continue;
+    if (hasAttemptedAutoSsid(network.ssid)) continue;
+    if (network.isEncrypted && std::any_of(envCredentials.begin(), envCredentials.end(),
+                                           [&](const auto& entry) { return entry.ssid == network.ssid; })) {
+      selectedSSID = network.ssid;
+      selectedRequiresPassword = true;
+      autoAttemptedSsids.push_back(selectedSSID);
+      autoConnecting = true;
+      manualNetworkListRequested = false;
+      if (tryConfiguredCredential()) {
+        requestUpdate();
+        return true;
+      }
     }
-
+    if (!network.hasSavedPassword) continue;
     const auto cred = WIFI_STORE.findCredential(network.ssid);
     if (cred && tryAutoConnectCredential(*cred)) {
       return true;
@@ -550,6 +564,7 @@ void WifiSelectionActivity::checkConnectionStatus() {
   const wl_status_t status = WiFi.status();
 
   if (status == WL_CONNECTED) {
+    if (connectionObserver) connectionObserver(true);
     // Successfully connected
     IPAddress ip = WiFi.localIP();
     char ipStr[16];
@@ -629,6 +644,7 @@ void WifiSelectionActivity::checkConnectionStatus() {
 }
 
 void WifiSelectionActivity::handleConnectionFailure() {
+  if (connectionObserver) connectionObserver(false);
   if (autoConnecting) {
     handleAutoConnectFailure();
     return;
@@ -645,6 +661,10 @@ void WifiSelectionActivity::handleConnectionFailure() {
 }
 
 void WifiSelectionActivity::loop() {
+  if (savedOnly && (state == WifiSelectionState::NETWORK_LIST || state == WifiSelectionState::CONNECTION_FAILED)) {
+    onComplete(false);
+    return;
+  }
   // Check scan progress
   if (state == WifiSelectionState::SCANNING) {
     if (mappedInput.wasPressed(MappedInputManager::Button::Back)) {
@@ -1152,7 +1172,8 @@ void WifiSelectionActivity::onComplete(const bool connected) {
     const bool fullReaderFontReady = cjk_font_policy::hasCompleteReaderSizes(
         installed && installed->hasSize(12), installed && installed->hasSize(14), installed && installed->hasSize(16),
         installed && installed->hasSize(18));
-    if (family && fullReaderFontReady && cjk_font_policy::canSelectReaderFamily(SETTINGS.sdFontFamilyName)) {
+    if (family && fullReaderFontReady &&
+        cjk_font_policy::canSelectReaderFamily(SETTINGS.sdFontFamilyName, SETTINGS.readerFontExplicit)) {
       if (std::strcmp(SETTINGS.sdFontFamilyName, family) != 0) {
         snprintf(SETTINGS.sdFontFamilyName, sizeof(SETTINGS.sdFontFamilyName), "%s", family);
         SETTINGS.saveToFile();
@@ -1160,7 +1181,9 @@ void WifiSelectionActivity::onComplete(const bool connected) {
       RenderLock lock(*this);
       sdFontSystem.ensureLoaded(renderer);
     }
-    if (family && !fullReaderFontReady) {
+    if (family && !fullReaderFontReady &&
+        cjk_font_policy::shouldDownloadAutomatically(family, SETTINGS.cjkAutoFontSuppressed, SETTINGS.sdFontFamilyName,
+                                                     SETTINGS.readerFontExplicit)) {
       auto download = makeUniqueNoThrow<FontDownloadActivity>(renderer, mappedInput, family);
       if (download) {
         allowAutomaticCjkFontDownload = false;

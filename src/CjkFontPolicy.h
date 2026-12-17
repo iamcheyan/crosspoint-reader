@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <cstring>
 
 namespace cjk_font_policy {
@@ -34,8 +35,21 @@ inline bool hasCompleteReaderSizes(bool size12, bool size14, bool size16, bool s
   return size12 && size14 && size16 && size18;
 }
 
-inline bool canSelectReaderFamily(const char* currentFamily) {
-  return !currentFamily || *currentFamily == '\0' || isManagedFamily(currentFamily);
+inline bool canSelectReaderFamily(const char* currentFamily, bool manuallySelected = false) {
+  return !manuallySelected && (!currentFamily || *currentFamily == '\0' || isManagedFamily(currentFamily));
+}
+
+inline uint8_t suppressionBit(const char* familyName) {
+  if (!familyName) return 0;
+  if (std::strcmp(familyName, "NotoSansSC") == 0) return 1;
+  if (std::strcmp(familyName, "NotoSansJP") == 0) return 2;
+  return 0;
+}
+
+inline bool shouldDownloadAutomatically(const char* familyName, uint8_t suppressed, const char* currentFamily,
+                                        bool manuallySelected) {
+  const uint8_t bit = suppressionBit(familyName);
+  return bit != 0 && !(suppressed & bit) && canSelectReaderFamily(currentFamily, manuallySelected);
 }
 
 }  // namespace cjk_font_policy

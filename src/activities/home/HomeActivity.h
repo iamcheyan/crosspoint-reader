@@ -52,13 +52,12 @@ class HomeActivity final : public Activity {
     ++i;
     if (item == HomeMenuItem::LIBRARY) return i;
     ++i;
+    if (item == HomeMenuItem::LATER_READING_LIST) return i;
+    ++i;
     if (slot != HomeMenuItem::NONE && item == slot) return i;
     if (item == HomeMenuItem::PLUGINS) return 0;
     if (slot != HomeMenuItem::NONE) ++i;
-    // File Transfer also opens the OPDS browser, so it returns there without its slot.
-    if (item == HomeMenuItem::FILE_TRANSFER || item == HomeMenuItem::OPDS_BROWSER) return i;
-    ++i;
-    if (item == HomeMenuItem::SETTINGS_MENU) return i;
+    if (item == HomeMenuItem::SETTINGS_MENU || item == HomeMenuItem::OPDS_BROWSER) return i;
     return 0;
   }
 
@@ -67,16 +66,16 @@ class HomeActivity final : public Activity {
     int i = 0;
     if (idx == i++) return HomeMenuItem::FILE_BROWSER;
     if (idx == i++) return HomeMenuItem::LIBRARY;
+    if (idx == i++) return HomeMenuItem::LATER_READING_LIST;
     if (slot != HomeMenuItem::NONE && idx == i++) return slot;
-    if (idx == i++) return HomeMenuItem::FILE_TRANSFER;
     if (idx == i) return HomeMenuItem::SETTINGS_MENU;
     return HomeMenuItem::NONE;
   }
   void onRecentBookSelected(const std::string& path);
   void onFileBrowserOpen();
   void onLibraryOpen();
+  void onLaterReadingOpen();
   void onSettingsOpen();
-  void onFileTransferOpen();
   void onOpdsBrowserOpen();
   void onPluginsOpen();
 

@@ -32,6 +32,25 @@ TEST(CjkFontPolicyTest, ChangesOnlyDefaultOrManagedReaderFamilies) {
   EXPECT_FALSE(cjk_font_policy::canSelectReaderFamily("Literata"));
 }
 
+TEST(CjkFontPolicyTest, RespectsAnExplicitReaderFontChoice) {
+  EXPECT_FALSE(cjk_font_policy::canSelectReaderFamily("NotoSansSC", true));
+  EXPECT_FALSE(cjk_font_policy::canSelectReaderFamily("NotoSansJP", true));
+  EXPECT_FALSE(cjk_font_policy::canSelectReaderFamily("", true));
+  EXPECT_TRUE(cjk_font_policy::canSelectReaderFamily("NotoSansSC", false));
+}
+
+TEST(CjkFontPolicyTest, DeliberateDeletionSuppressesOnlyThatDefaultFamily) {
+  EXPECT_EQ(cjk_font_policy::suppressionBit("NotoSansSC"), 1);
+  EXPECT_EQ(cjk_font_policy::suppressionBit("NotoSansJP"), 2);
+  EXPECT_EQ(cjk_font_policy::suppressionBit("other"), 0);
+  EXPECT_TRUE(cjk_font_policy::shouldDownloadAutomatically("NotoSansSC", 0, "", false));
+  EXPECT_FALSE(cjk_font_policy::shouldDownloadAutomatically("NotoSansSC", 1, "", false));
+  EXPECT_TRUE(cjk_font_policy::shouldDownloadAutomatically("NotoSansJP", 1, "", false));
+  EXPECT_FALSE(cjk_font_policy::shouldDownloadAutomatically("NotoSansJP", 2, "", false));
+  EXPECT_FALSE(cjk_font_policy::shouldDownloadAutomatically("NotoSansSC", 0, "", true));
+  EXPECT_FALSE(cjk_font_policy::shouldDownloadAutomatically("other", 0, "", false));
+}
+
 TEST(CjkFontPolicyTest, RecognizesOnlyAutomaticallyManagedReaderFonts) {
   EXPECT_TRUE(cjk_font_policy::isManagedFamily("NotoSansSC"));
   EXPECT_TRUE(cjk_font_policy::isManagedFamily("NotoSansJP"));

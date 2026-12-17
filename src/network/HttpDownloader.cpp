@@ -66,7 +66,7 @@ HttpDownloader::DownloadError runGetSecure(const std::string& url, const std::st
           if (!username.empty() && !password.empty()) http.setBasicAuth(username, password);
           for (const auto& h : headers) http.addHeader(h.first, h.second);
         }
-        LOG_DBG("HTTP", "wolfSSL GET: %s (heap %u, max block %u)", url.c_str(), (unsigned)ESP.getFreeHeap(),
+        LOG_DBG("HTTP", "wolfSSL GET (heap %u, max block %u)", (unsigned)ESP.getFreeHeap(),
                 (unsigned)ESP.getMaxAllocHeap());
       },
       sink, [cancelFlag] { return cancelFlag && *cancelFlag; });
@@ -78,11 +78,11 @@ HttpDownloader::DownloadError runGetSecure(const std::string& url, const std::st
   if (result.aborted) return HttpDownloader::ABORTED;
   if (result.stopped) return HttpDownloader::FILE_ERROR;
   if (result.status == 401 || result.status == 403) {
-    LOG_ERR("HTTP", "wolfSSL request unauthorized: status %d: %s", result.status, url.c_str());
+    LOG_ERR("HTTP", "wolfSSL request unauthorized: status %d", result.status);
     return HttpDownloader::UNAUTHORIZED;
   }
   if (result.status < 200 || result.status >= 300) {
-    LOG_ERR("HTTP", "wolfSSL request failed: status %d: %s", result.status, url.c_str());
+    LOG_ERR("HTTP", "wolfSSL request failed: status %d", result.status);
     return HttpDownloader::HTTP_ERROR;
   }
   if (!result.complete) {
@@ -102,7 +102,7 @@ const std::string& HttpDownloader::lastContentDisposition() { return g_lastConte
 
 bool HttpDownloader::fetchUrl(const std::string& url, const DataCallback& onData, const std::string& username,
                               const std::string& password, const std::vector<Header>& headers) {
-  LOG_DBG("HTTP", "Fetching: %s", url.c_str());
+  LOG_DBG("HTTP", "Fetching remote content");
   freeink::FetchSink sink;
   sink.write = onData;
   return runGetSecure(url, username, password, headers, sink) == OK;
@@ -122,7 +122,7 @@ bool HttpDownloader::fetchUrl(const std::string& url, const DataCallback& onData
   for (int hop = 0; hop <= MAX_REDIRECTS; ++hop) {
     freeink::SecureHttpClient http;
     if (!http.begin(current)) {
-      LOG_ERR("HTTP", "bad URL: %s", current.c_str());
+      LOG_ERR("HTTP", "invalid remote URL");
       status = 0;
       break;
     }
@@ -140,7 +140,7 @@ bool HttpDownloader::fetchUrl(const std::string& url, const DataCallback& onData
     if (!options.accept.empty()) http.addHeader("Accept", options.accept);
     if (!options.acceptLanguage.empty()) http.addHeader("Accept-Language", options.acceptLanguage);
 
-    LOG_DBG("HTTP", "wolfSSL GET: %s", current.c_str());
+    LOG_DBG("HTTP", "wolfSSL GET request");
     status = http.GET([&](const uint8_t* data, size_t len) {
       const int st = http.getStatus();
       const bool wanted = (st >= 200 && st < 300) || (options.captureErrorBody && st == 401);
@@ -171,13 +171,13 @@ bool HttpDownloader::postForm(const std::string& url, const std::string& formBod
   outResponse.clear();
   freeink::SecureHttpClient http;
   if (!http.begin(url)) {
-    LOG_ERR("HTTP", "bad URL: %s", url.c_str());
+    LOG_ERR("HTTP", "invalid remote URL");
     if (statusOut) *statusOut = 0;
     return false;
   }
   applyCommonClientSetup(http);
   http.addHeader("Content-Type", "application/x-www-form-urlencoded");
-  LOG_DBG("HTTP", "wolfSSL POST: %s", url.c_str());
+  LOG_DBG("HTTP", "wolfSSL POST request");
   const int status = http.sendRequest("POST", reinterpret_cast<const uint8_t*>(formBody.data()), formBody.size(),
                                       [&outResponse](const uint8_t* data, size_t len) {
                                         const size_t room =
@@ -192,7 +192,7 @@ bool HttpDownloader::postForm(const std::string& url, const std::string& formBod
 HttpDownloader::DownloadError HttpDownloader::postToFile(const std::string& url, const std::string& body,
                                                          const std::string& contentType, const std::string& destPath,
                                                          ProgressCallback progress, const bool* cancelFlag) {
-  LOG_DBG("HTTP", "POST download: %s -> %s", url.c_str(), destPath.c_str());
+  LOG_DBG("HTTP", "POST download started");
   WifiPowerSaveGuard psGuard;
 
   const std::string partPath = destPath + ".part";
@@ -205,7 +205,7 @@ HttpDownloader::DownloadError HttpDownloader::postToFile(const std::string& url,
 
   freeink::SecureHttpClient http;
   if (!http.begin(url)) {
-    LOG_ERR("HTTP", "bad URL: %s", url.c_str());
+    LOG_ERR("HTTP", "invalid remote URL");
     return HTTP_ERROR;
   }
   applyCommonClientSetup(http);
@@ -237,7 +237,7 @@ HttpDownloader::DownloadError HttpDownloader::postToFile(const std::string& url,
   } else if (writeFailed) {
     result = FILE_ERROR;
   } else if (status < 200 || status >= 300) {
-    LOG_ERR("HTTP", "POST failed: status %d: %s", status, url.c_str());
+    LOG_ERR("HTTP", "POST failed: status %d", status);
     result = HTTP_ERROR;
   } else if (downloaded == 0) {
     LOG_ERR("HTTP", "no data received");
@@ -263,8 +263,8 @@ HttpDownloader::DownloadError HttpDownloader::downloadToFile(const std::string& 
                                                              ProgressCallback progress, const bool* cancelFlag,
                                                              const std::string& username, const std::string& password,
                                                              const std::vector<Header>& headers,
-                                                             bool downgradeRedirectsToHttp) {
-  LOG_DBG("HTTP", "Downloading: %s -> %s", url.c_str(), destPath.c_str());
+                                                             bool downgradeRedirectsToHttp, const size_t maxBytes) {
+  LOG_DBG("HTTP", "Download started");
 
   // Stage in <dest>.part: a failed or cancelled download never replaces an
   // existing copy, and a partial file never sits under the real name.
@@ -280,19 +280,24 @@ HttpDownloader::DownloadError HttpDownloader::downloadToFile(const std::string& 
   // alive while its body reaches the sink, so read Content-Disposition there.
   g_lastContentDisposition.clear();
   freeink::SecureHttpClient* client = nullptr;
+  size_t written = 0;
   freeink::FetchSink sink;
-  sink.write = [&file, &client](const uint8_t* data, size_t len) {
+  sink.write = [&file, &client, &written, maxBytes](const uint8_t* data, size_t len) {
+    if (maxBytes != 0 && len > maxBytes - written) return false;
     if (client) {
       std::string value = client->getCombinedHeader("content-disposition");
       // A resumed 206 may omit it; a 200 restart replaces the discarded response.
       if (!value.empty() || client->getStatus() != 206) g_lastContentDisposition = std::move(value);
       client = nullptr;
     }
-    return file.write(data, len) == len;
+    if (file.write(data, len) != len) return false;
+    written += len;
+    return true;
   };
   // Reopening for write truncates: the server restarted the body from byte 0.
-  sink.rewind = [&file, &partPath] {
-    file.close();
+  sink.rewind = [&file, &partPath, &written] {
+    if (!file.close()) return false;
+    written = 0;
     return Storage.openFileForWrite("HTTP", partPath.c_str(), file);
   };
   sink.progress = progress;
@@ -302,11 +307,11 @@ HttpDownloader::DownloadError HttpDownloader::downloadToFile(const std::string& 
       runGetSecure(url, username, password, headers, sink, cancelFlag, &downloaded, downgradeRedirectsToHttp, &client);
   // Close before any remove() on the same path; DESTRUCTOR_CLOSES_FILE would
   // otherwise close only after the remove. A failed rewind leaves no open handle.
-  if (file.isOpen()) file.close();
+  const bool closed = !file.isOpen() || file.close();
 
-  if (result != OK) {
+  if (result != OK || !closed) {
     Storage.remove(partPath.c_str());
-    return result;
+    return result != OK ? result : FILE_ERROR;
   }
   if (downloaded == 0) {
     LOG_ERR("HTTP", "no data received");

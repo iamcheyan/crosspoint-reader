@@ -130,6 +130,30 @@ void BaseTheme::drawBatteryLeft(const GfxRenderer& renderer, Rect rect, const bo
   fillBatteryIcon(renderer, iconRect, percentage);
 }
 
+void BaseTheme::drawArticleCover(const GfxRenderer& renderer, Rect rect, const RecentBook& book, bool showTitle) {
+  const int inset = std::max(6, rect.width / 12);
+  const int width = rect.width - 2 * inset;
+  const int x = rect.x + inset;
+  const int lineHeight = renderer.getLineHeight(UI_10_FONT_ID) + 2;
+  int y = rect.y + inset;
+  const int bottom = rect.y + rect.height - inset;
+  if (showTitle) {
+    const int titleHeight = std::max(1, renderer.getLineHeight(UI_12_FONT_ID));
+    const int rows = std::min(3, (bottom - y - lineHeight - inset) / titleHeight);
+    for (const auto& line : renderer.wrappedText(UI_12_FONT_ID, book.title.c_str(), width, rows, EpdFontFamily::BOLD)) {
+      renderer.drawText(UI_12_FONT_ID, x, y, line.c_str(), true, EpdFontFamily::BOLD);
+      y += titleHeight;
+    }
+  }
+  renderer.fillRect(x, y + 2, width / 3, 2);
+  y += inset;
+  const int rows = (bottom - y) / lineHeight;
+  for (const auto& line : renderer.wrappedText(UI_10_FONT_ID, book.excerpt.c_str(), width, rows)) {
+    renderer.drawText(UI_10_FONT_ID, x, y, line.c_str());
+    y += lineHeight;
+  }
+}
+
 void BaseTheme::drawCoverPlaceholder(const GfxRenderer& renderer, Rect rect) {
   if (rect.width <= 0 || rect.height <= 0) return;
   const int topHeight = rect.height / 3;
@@ -583,6 +607,16 @@ void BaseTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std:
   bookX = rect.x + (rect.width - bookWidth) / 2;
   const int bookY = rect.y;
   const int bookHeight = baseHeight;
+
+  if (hasContinueReading && !recentBooks.front().excerpt.empty()) {
+    renderer.drawRect(bookX, bookY, bookWidth, bookHeight);
+    drawArticleCover(renderer, Rect{bookX, bookY, bookWidth, bookHeight}, recentBooks.front(), true);
+    if (bookSelected) {
+      renderer.drawRect(bookX + 1, bookY + 1, bookWidth - 2, bookHeight - 2);
+      renderer.drawRect(bookX + 2, bookY + 2, bookWidth - 4, bookHeight - 4);
+    }
+    return;
+  }
 
   // Bookmark dimensions (used in multiple places)
   const int bookmarkWidth = bookWidth / 8;

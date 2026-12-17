@@ -376,22 +376,20 @@ constexpr char SLEEP_FRAME_FILE[] = "/.crosspoint/sleep_frame.bin";
 static void saveSleepFrameBuffer() {
   HalFile file;
   if (!Storage.openFileForWrite("SLP", SLEEP_FRAME_FILE, file)) return;
-  file.write(renderer.getFrameBuffer(), renderer.getBufferSize());
+  const size_t size = renderer.getBufferSize();
+  const bool complete = file.write(renderer.getFrameBuffer(), size) == size;
   file.close();
+  if (!complete) Storage.remove(SLEEP_FRAME_FILE);
 }
 
 static bool loadSleepFrameBuffer() {
   HalFile file;
   if (!Storage.openFileForRead("SLP", SLEEP_FRAME_FILE, file)) return false;
   const size_t bufferSize = display.getBufferSize();
-  const size_t bytesRead = file.read(display.getFrameBuffer(), bufferSize);
+  const bool complete = file.size() == bufferSize && file.read(display.getFrameBuffer(), bufferSize) == bufferSize;
   file.close();
-  if (bytesRead != bufferSize) {
-    Storage.remove(SLEEP_FRAME_FILE);
-    return false;
-  }
   Storage.remove(SLEEP_FRAME_FILE);
-  return true;
+  return complete;
 }
 
 // Set while a sleep is in progress once its WiFi join has failed.
@@ -499,7 +497,7 @@ constexpr pluginevents::DrainLimits SLEEP_DRAIN_LIMITS{4, 15000};
 // on the next drain (at-least-once). The caller's WiFi shutdown tears the
 // radio down either way. Deferrable events already queued (reader.exit) ride
 // along in the same drain.
-static void deliverSleepPluginEvents(const bool allowNetwork) {
+static void deliverSleepPluginEvents(const bool allowNetwork, const bool preserveFrame) {
   // Activity-owned state must be queued before sleep.enter and before this
   // same-sleep drain. The hook is idempotent with ordinary activity teardown.
   activityManager.prepareForSleep();
@@ -526,7 +524,7 @@ static void deliverSleepPluginEvents(const bool allowNetwork) {
     return;
   }
   if (WiFi.status() == WL_CONNECTED) {
-    pluginevents::drain(&renderer, 4, SLEEP_DRAIN_LIMITS);
+    pluginevents::drain(preserveFrame ? nullptr : &renderer, 4, SLEEP_DRAIN_LIMITS);
     return;
   }
   // Any connect-flagged queued event justifies the join, not only
@@ -536,7 +534,7 @@ static void deliverSleepPluginEvents(const bool allowNetwork) {
     LOG_INF("SLP", "Sleep events not delivered: no queued event asks for a connection");
     return;
   }
-  if (joinWifiForSleep(true)) pluginevents::drain(&renderer, 4, SLEEP_DRAIN_LIMITS);
+  if (joinWifiForSleep(!preserveFrame)) pluginevents::drain(preserveFrame ? nullptr : &renderer, 4, SLEEP_DRAIN_LIMITS);
 }
 
 // Sync On Sleep: syncs the book the reader was showing. Runs after the sleep
@@ -626,26 +624,23 @@ void enterDeepSleep(bool fromTimeout = false) {
   const bool bluetoothStopped = bleturner::beforeSleep(2000);
   if (!bluetoothStopped) LOG_ERR("SLP", "Bluetooth did not stop; deferring sleep-event delivery");
   sleepJoinFailed = false;
-  deliverSleepPluginEvents(bluetoothStopped);
-
-  const bool isQuickResumeSleep =
-      SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::QUICK_RESUME ||
+  const bool isX3 = gpio.deviceIsX3();
+  const bool retainFrame =
+      isX3 || SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::QUICK_RESUME ||
       (fromTimeout &&
        SETTINGS.quickResumeSleepScreen == CrossPointSettings::QUICK_RESUME_SLEEP_SCREEN::QUICK_RESUME_AFTER_TIMEOUT);
+  deliverSleepPluginEvents(bluetoothStopped, isX3);
   // Every sleep mode leaves a complete retained frame on the e-ink panel. Keep
   // it visible until the first useful reader or home paint replaces it.
   APP_STATE.showBootScreen = false;
 
   APP_STATE.saveToFile();
 
-  activityManager.goToSleep(fromTimeout);
+  activityManager.goToSleep(retainFrame);
 
-  if (isQuickResumeSleep) {
-    saveSleepFrameBuffer();
-  } else if (Storage.exists(SLEEP_FRAME_FILE)) {
-    // A stale Quick Resume frame must not replace the selected sleep screen during wake.
-    Storage.remove(SLEEP_FRAME_FILE);
-  }
+  // Never reuse a previous sleep frame if the new save fails.
+  if (Storage.exists(SLEEP_FRAME_FILE)) Storage.remove(SLEEP_FRAME_FILE);
+  if (retainFrame) saveSleepFrameBuffer();
 
   syncBookOnSleep(bluetoothStopped);
 

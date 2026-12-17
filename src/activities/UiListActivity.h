@@ -36,6 +36,7 @@ class UiListActivity : public Activity, protected UiAppHost {
   // --- subclass contract -----------------------------------------------------
   // Current number of list rows (re-read every loop pass; may change).
   virtual int listCount() const = 0;
+  virtual int initialSelection() const { return 0; }
   // Build the screen: content margin, items, ListProps (call syncListViewport
   // right before screen.list). Runs on the render task via the base trampoline.
   virtual void buildScreen(UiScreen& screen) = 0;

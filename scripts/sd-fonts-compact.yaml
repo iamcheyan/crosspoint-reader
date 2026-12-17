@@ -1,0 +1,103 @@
+# Selected unchanged from lib/EpdFont/scripts/sd-fonts.yaml.
+scriptGroups:
+- tag: latin
+  label: English
+- tag: japanese
+  label: Japanese
+- tag: chinese
+  label: Chinese
+families:
+- name: DMSerifDisplay
+  description: English display serif
+  scripts:
+  - latin
+  intervals: latin-ext,punctuation,reading,symbols
+  sizes: [8, 10, 12, 14, 16, 18]
+  styles:
+    regular:
+      url: https://raw.githubusercontent.com/google/fonts/99c71a05dd6b9e1224bd42d3ecef52ad91f72f65/ofl/dmserifdisplay/DMSerifDisplay-Regular.ttf
+- name: NotoSerifSC
+  description: Simplified Chinese serif (Song)
+  scripts:
+  - chinese
+  intervals: cjk,latin-ext,punctuation,reading,symbols
+  sizes:
+  - 8
+  - 10
+  - 12
+  - 14
+  - 16
+  - 18
+  styles:
+    regular:
+      url: https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Serif/OTF/SimplifiedChinese/NotoSerifCJKsc-Regular.otf
+    bold:
+      url: https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Serif/OTF/SimplifiedChinese/NotoSerifCJKsc-Bold.otf
+- name: NotoSansSC
+  description: Simplified Chinese sans-serif (Hei)
+  scripts:
+  - chinese
+  intervals: cjk,latin-ext,punctuation,reading,symbols
+  sizes:
+  - 8
+  - 10
+  - 12
+  - 14
+  - 16
+  - 18
+  styles:
+    regular:
+      url: https://raw.githubusercontent.com/notofonts/noto-cjk/165c01b46ea533872e002e0785ff17e44f6d97d8/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf
+    bold:
+      url: https://raw.githubusercontent.com/notofonts/noto-cjk/165c01b46ea533872e002e0785ff17e44f6d97d8/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Bold.otf
+- name: WenKaiSC
+  description: Simplified Chinese Kai (brush) style
+  scripts:
+  - chinese
+  intervals: cjk,latin-ext,punctuation,reading,symbols
+  sizes:
+  - 8
+  - 10
+  - 12
+  - 14
+  - 16
+  - 18
+  styles:
+    regular:
+      url: https://github.com/lxgw/LxgwWenKai/releases/download/v1.530/LXGWWenKai-Regular.ttf
+    bold:
+      url: https://github.com/lxgw/LxgwWenKai/releases/download/v1.530/LXGWWenKai-Medium.ttf
+- name: NotoSansJP
+  description: Japanese sans-serif (Kanji, Kana, Latin)
+  scripts:
+  - japanese
+  intervals: cjk,latin-ext,punctuation,reading,symbols
+  sizes:
+  - 8
+  - 10
+  - 12
+  - 14
+  - 16
+  - 18
+  styles:
+    regular:
+      url: https://raw.githubusercontent.com/notofonts/noto-cjk/165c01b46ea533872e002e0785ff17e44f6d97d8/Sans/OTF/Japanese/NotoSansCJKjp-Regular.otf
+    bold:
+      url: https://raw.githubusercontent.com/notofonts/noto-cjk/165c01b46ea533872e002e0785ff17e44f6d97d8/Sans/OTF/Japanese/NotoSansCJKjp-Bold.otf
+- name: NotoSerifJP
+  description: Japanese serif (Mincho) with full kanji coverage (Kanji, Kana, Latin)
+  scripts:
+  - japanese
+  intervals: cjk,latin-ext,punctuation,reading,symbols
+  sizes:
+  - 8
+  - 10
+  - 12
+  - 14
+  - 16
+  - 18
+  styles:
+    regular:
+      url: https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Serif/OTF/Japanese/NotoSerifCJKjp-Regular.otf
+    bold:
+      url: https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Serif/OTF/Japanese/NotoSerifCJKjp-Bold.otf

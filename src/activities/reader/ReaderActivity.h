@@ -14,6 +14,8 @@ class ReaderActivity : public Activity {
 
  protected:
   std::string bookPath;
+  bool returnToArticle = false;
+  void leaveReader();
   int pagesUntilFullRefresh = 0;
   bool forcedRefreshPending = false;
 
@@ -73,6 +75,7 @@ class ReaderActivity : public Activity {
 
  public:
   ~ReaderActivity() override = default;
+  void setArticleParent() { returnToArticle = true; }
 
   static std::unique_ptr<ReaderActivity> create(GfxRenderer& renderer, MappedInputManager& mappedInput,
                                                 std::string path, bool allowFastInitialRefresh);

@@ -21,6 +21,18 @@
 
 namespace fui = freeink::ui;
 
+// These names must work before any CJK UI font is installed or selected.
+static const char* languageSelectionLabel(const Language language) {
+  switch (language) {
+    case Language::JA:
+      return "Japanese (Nihongo)";
+    case Language::ZH:
+      return "Chinese (Jianti Zhongwen)";
+    default:
+      return "English";
+  }
+}
+
 LanguageSelectActivity::LanguageSelectActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
     : UiListActivity("LanguageSelect", renderer, mappedInput) {}
 
@@ -40,7 +52,7 @@ void LanguageSelectActivity::onEnter() {
   // finishes the activity immediately on selection.
   for (int i = 0; i < totalItems; ++i) {
     fui::ListItem item;
-    item.label = I18N.getLanguageName(static_cast<Language>(SORTED_LANGUAGE_INDICES[i]));
+    item.label = languageSelectionLabel(static_cast<Language>(SORTED_LANGUAGE_INDICES[i]));
     if (SORTED_LANGUAGE_INDICES[i] == currentLang) {
       item.value = tr(STR_SELECTED);
     }
@@ -72,7 +84,8 @@ void LanguageSelectActivity::activateIndex(const int index) {
   const bool fullReaderFontReady =
       cjk_font_policy::hasCompleteReaderSizes(installed && installed->hasSize(12), installed && installed->hasSize(14),
                                               installed && installed->hasSize(16), installed && installed->hasSize(18));
-  if (family && fullReaderFontReady && cjk_font_policy::canSelectReaderFamily(SETTINGS.sdFontFamilyName)) {
+  if (family && fullReaderFontReady &&
+      cjk_font_policy::canSelectReaderFamily(SETTINGS.sdFontFamilyName, SETTINGS.readerFontExplicit)) {
     if (std::strcmp(SETTINGS.sdFontFamilyName, family) != 0) {
       snprintf(SETTINGS.sdFontFamilyName, sizeof(SETTINGS.sdFontFamilyName), "%s", family);
       SETTINGS.saveToFile();
@@ -80,7 +93,9 @@ void LanguageSelectActivity::activateIndex(const int index) {
     RenderLock lock(*this);
     sdFontSystem.ensureLoaded(renderer);
   }
-  if (family && !fullReaderFontReady && WiFi.status() == WL_CONNECTED) {
+  if (family && !fullReaderFontReady && WiFi.status() == WL_CONNECTED &&
+      cjk_font_policy::shouldDownloadAutomatically(family, SETTINGS.cjkAutoFontSuppressed, SETTINGS.sdFontFamilyName,
+                                                   SETTINGS.readerFontExplicit)) {
     auto download = makeUniqueNoThrow<FontDownloadActivity>(renderer, mappedInput, family);
     if (download) {
       startActivityForResult(std::move(download), [this](const ActivityResult&) { finish(); });

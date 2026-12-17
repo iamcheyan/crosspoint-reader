@@ -26,10 +26,12 @@
 #include "RecentBooksStore.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "later/LaterReadingEpub.h"
+#include "later/LaterReadingText.h"
 #include "util/BookProgress.h"
 
 int HomeActivity::getMenuItemCount() const {
-  int count = 4;  // File Browser, Library, File transfer, Settings
+  int count = 4;  // File Browser, Library, Later Reading, Settings
   if (!recentBooks.empty()) {
     count += recentBooks.size();
   }
@@ -56,6 +58,11 @@ void HomeActivity::loadRecentBooks(int maxBooks) {
     }
 
     recentBooks.push_back(book);
+  }
+  if (!recentBooks.empty()) {
+    auto& current = recentBooks.front();
+    later::loadArticlePreview(current.path, current.title, current.excerpt);
+    if (!current.excerpt.empty()) current.coverBmpPath.clear();
   }
 }
 
@@ -109,6 +116,7 @@ static bool gridCoverFailed(const std::string& path) {
 
 void HomeActivity::resolveGridCoverPaths() {
   for (auto& book : recentBooks) {
+    if (!book.excerpt.empty()) continue;
     if (gridCoverFailed(book.path)) {
       book.coverBmpPath.clear();
       continue;
@@ -200,6 +208,10 @@ bool HomeActivity::loadRecentCovers(int coverHeight) {
 
   int progress = 0;
   for (RecentBook& book : recentBooks) {
+    if (!book.excerpt.empty()) {
+      ++progress;
+      continue;
+    }
     // The cover grid shares one slot size; generating at any other height
     // would rescale the dithered thumb at draw time and alias badly.
     const int thumbHeight = coverGridUi ? coverGridUi->thumbHeightFor() : coverHeight;
@@ -365,14 +377,14 @@ void HomeActivity::loop() {
       case HomeMenuItem::LIBRARY:
         onLibraryOpen();
         break;
+      case HomeMenuItem::LATER_READING_LIST:
+        onLaterReadingOpen();
+        break;
       case HomeMenuItem::PLUGINS:
         onPluginsOpen();
         break;
       case HomeMenuItem::OPDS_BROWSER:
         onOpdsBrowserOpen();
-        break;
-      case HomeMenuItem::FILE_TRANSFER:
-        onFileTransferOpen();
         break;
       case HomeMenuItem::SETTINGS_MENU:
         onSettingsOpen();
@@ -580,13 +592,13 @@ void HomeActivity::render(RenderLock&&) {
                           std::bind(&HomeActivity::storeCoverBuffer, this), continueReadingProgress);
 
   // Build menu items dynamically
-  std::vector<const char*> menuItems = {tr(STR_BROWSE_FILES), tr(STR_LIBRARY), tr(STR_FILE_TRANSFER),
+  std::vector<const char*> menuItems = {tr(STR_BROWSE_FILES), tr(STR_LIBRARY), later::uiText(later::UiText::Header),
                                         tr(STR_SETTINGS_TITLE)};
-  std::vector<UIIcon> menuIcons = {Folder, Library, Transfer, Settings};
+  std::vector<UIIcon> menuIcons = {Folder, Library, Bookmark, Settings};
 
   if (slotItem() != HomeMenuItem::NONE) {
-    menuItems.insert(menuItems.begin() + 2, hasPlugins ? tr(STR_PLUGINS) : tr(STR_OPDS_BROWSER));
-    menuIcons.insert(menuIcons.begin() + 2, hasPlugins ? Plugins : Book);
+    menuItems.insert(menuItems.begin() + 3, hasPlugins ? tr(STR_PLUGINS) : tr(STR_OPDS_BROWSER));
+    menuIcons.insert(menuIcons.begin() + 3, hasPlugins ? Plugins : Book);
   }
 
   if (metrics.homeContinueReadingInMenu && !recentBooks.empty()) {
@@ -625,9 +637,9 @@ void HomeActivity::onFileBrowserOpen() { activityManager.goToFileBrowser(); }
 
 void HomeActivity::onLibraryOpen() { activityManager.goToLibrary(); }
 
-void HomeActivity::onSettingsOpen() { activityManager.goToSettings(); }
+void HomeActivity::onLaterReadingOpen() { activityManager.goToLaterReading(); }
 
-void HomeActivity::onFileTransferOpen() { activityManager.goToFileTransfer(); }
+void HomeActivity::onSettingsOpen() { activityManager.goToSettings(); }
 
 void HomeActivity::onOpdsBrowserOpen() { activityManager.goToBrowser(); }
 

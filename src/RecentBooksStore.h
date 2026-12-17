@@ -10,6 +10,7 @@ struct RecentBook {
   std::string title;
   std::string author;
   std::string coverBmpPath;
+  std::string excerpt{};  // Only populated on Home's copy of the current article.
 };
 
 class RecentBooksStore : public PersistableStore<RecentBooksStore> {

@@ -19,6 +19,7 @@
 #include "SdCardFontSystem.h"
 #include "XtcReaderActivity.h"
 #include "activities/RenderLock.h"
+#include "later/LaterReadingProgress.h"
 #include "sync/ReadingSessionLog.h"
 #include "util/PluginEvents.h"
 
@@ -176,9 +177,19 @@ void ReaderActivity::flushReaderSession() {
   readerSession.reset();
 }
 
+void ReaderActivity::leaveReader() {
+  if (returnToArticle) {
+    finish();
+  } else if (const auto id = later::parseArticlePath(bookPath).id; !id.empty()) {
+    activityManager.goToLaterReading(id);
+  } else {
+    onGoHome();
+  }
+}
+
 bool ReaderActivity::handleBackNavigation() {
   return ReaderUtils::handleBackNavigation(mappedInput, activityManager, bookPath.c_str(),
-                                           {this, [](void* ctx) { static_cast<ReaderActivity*>(ctx)->onGoHome(); }});
+                                           {this, [](void* ctx) { static_cast<ReaderActivity*>(ctx)->leaveReader(); }});
 }
 
 void ReaderActivity::clearEndOfBookOptionsIfNeeded() {
@@ -227,7 +238,7 @@ bool ReaderActivity::handleEndOfBookPageTurn(const bool prevTriggered, const boo
     return true;
   }
   if (nextTriggered) {
-    onGoHome();
+    leaveReader();
   } else if (prevTriggered) {
     onReturnFromEndOfBook();
     requestUpdate();

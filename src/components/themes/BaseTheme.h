@@ -235,6 +235,7 @@ class BaseTheme {
 
   // Component drawing methods
   static void setCheckboxRow(freeink::ui::ListItem& item, bool checked);
+  static void drawArticleCover(const GfxRenderer& renderer, Rect rect, const RecentBook& book, bool showTitle = false);
   static void drawCoverPlaceholder(const GfxRenderer& renderer, Rect rect);
   // Draws a pre-dithered cover thumb 1:1, centered and clipped to fill the
   // slot. Rescaling a dithered bitmap aliases badly, so overflow is cropped.

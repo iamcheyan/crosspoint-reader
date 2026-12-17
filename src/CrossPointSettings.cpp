@@ -105,6 +105,8 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
   // option lists depend on the SD font registry), so the generic loop skips them.
   doc["fontFamily"] = STORED_NOTOSANS;
   doc["fontSize"] = fontPointSize;
+  doc["readerFontExplicit"] = readerFontExplicit;
+  doc["cjkAutoFontSuppressed"] = cjkAutoFontSuppressed;
   // SD card font family name — not in SettingsList, save manually
   if (sdFontFamilyName[0] != '\0') {
     doc["sdFontFamilyName"] = sdFontFamilyName;
@@ -295,6 +297,10 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc) {
 
   // SD card font family name — not in SettingsList, load manually
   const char* sfn = doc["sdFontFamilyName"] | "";
+  // Older settings cannot distinguish an automatic choice from a manual one.
+  // Preserve any existing selection rather than replacing the user's font.
+  readerFontExplicit = doc["readerFontExplicit"] | (sfn[0] != '\0');
+  cjkAutoFontSuppressed = doc["cjkAutoFontSuppressed"] | 0;
   strncpy(sdFontFamilyName, sfn, sizeof(sdFontFamilyName) - 1);
   sdFontFamilyName[sizeof(sdFontFamilyName) - 1] = '\0';
   const char* ufn = doc["uiFontFamilyName"] | "";
@@ -310,6 +316,8 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc) {
         break;
     }
   }
+  // Legacy built-in serif and dyslexia choices are migrated to SD families.
+  if (!doc["readerFontExplicit"].is<bool>() && storedFontFamily != STORED_NOTOSANS) readerFontExplicit = true;
   if (storedFontFamily != STORED_NOTOSANS) needsResave = true;
   // Dictionary folder name — uses dynamic getter/setter in SettingsList, load manually
   copyToField(dictionaryName, doc["dictionaryName"] | "", sizeof(dictionaryName));

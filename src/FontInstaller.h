@@ -15,6 +15,7 @@ class FontInstaller {
     INVALID_FILE,
     SD_WRITE_ERROR,
     MAX_FAMILIES_REACHED,
+    FAMILY_EXISTS,
   };
 
   explicit FontInstaller(const SdCardFontRegistry& registry);
@@ -32,6 +33,9 @@ class FontInstaller {
   /// with the same path-traversal and basename rules as isValidCpfontFilename.
   static bool isValidVectorFontFilename(const char* name);
 
+  /// Create a new download directory only when neither root has a conflict.
+  Error createNewFamilyDir(const char* familyName, char* dirPath, size_t dirPathSize);
+
   /// Ensure /<root>/<family>/ exists, where <root> is /.fonts (preferred) or /fonts.
   /// Re-uses the existing root if the family is already installed; otherwise
   /// creates it under SdCardFontRegistry::defaultWriteRoot().
@@ -47,7 +51,8 @@ class FontInstaller {
 
   /// Delete a family directory and all .cpfont files in it.
   /// If the deleted family is the active reader font, clears the setting.
-  Error deleteFamily(const char* familyName);
+  /// userRequested records deliberate deletion so automatic setup does not reinstall it.
+  Error deleteFamily(const char* familyName, bool userRequested = false);
 
   /// Check whether a family name already exists in the registry.
   bool isFamilyInstalled(const char* familyName) const;

@@ -1,0 +1,104 @@
+"""Later Reading UI contracts. Exercise actual button edges with the X3 simulator too."""
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = (ROOT / 'src/activities/later/LaterReadingActivity.cpp').read_text()
+
+
+def method(name):
+    return SOURCE.split('LaterReadingActivity::' + name + '(', 1)[1].split('\n}', 1)[0]
+
+
+class LaterReadingUi(unittest.TestCase):
+    def test_local_entry_and_confirmed_sync_only(self):
+        self.assertIn('LATER_READING.load(', method('onEnter'))
+        for name in ('onEnter', 'activateIndex', 'rebuildRows', 'showSettings', 'showCategories'):
+            self.assertNotRegex(method(name), r'WiFi|startSync|runSync|\.sync\(')
+        self.assertEqual(SOURCE.count('startSync('), 2)
+        actions = method('showSyncConfirmation')
+        self.assertIn('{tr(STR_NO), tr(STR_YES)}', actions)
+        self.assertIn('options, 2, 0', actions)
+        self.assertIn('if (choice == 1) startSync();', actions)
+        self.assertIn('WiFi.mode(WIFI_STA)', method('startSync'))
+        self.assertIn('shutdownWifi()', method('runSync'))
+
+    def test_only_articles_or_disabled_placeholder(self):
+        rows = method('rebuildRows')
+        self.assertIn('empty.enabled = false', rows)
+        self.assertIn('STR_LATER_EMPTY', rows)
+        self.assertIn('STR_LATER_NO_MATCH', rows)
+        self.assertIn('tab_ == 1 && !categoryOpen_', rows)
+        self.assertIn('UiText::CategoryAll', rows)
+        self.assertIn('row.label = article.title.c_str()', rows)
+        self.assertNotIn('FOOTER_COUNT', SOURCE)
+        activate = method('activateIndex')
+        self.assertIn('>= visibleArticles_.size()', activate)
+        self.assertIn('visibleArticles_[index]', activate)
+        self.assertIn('makeUniqueNoThrow<LaterArticleActivity>', activate)
+
+    def test_front_keys_and_list_navigation_are_separate(self):
+        actions = method('handleButtons')
+        self.assertIn('wasLongPressed(Button::Confirm, ACTION_HOLD_MS)', actions)
+        self.assertIn('recentAscending_ = !recentAscending_', actions)
+        self.assertIn('favoriteAscending_ = !favoriteAscending_', actions)
+        self.assertIn('ringPos() == 0', actions)
+        self.assertIn('activateIndex(ringPos() - 1)', actions)
+        self.assertIn('buildTabBar(screen)', method('buildScreen'))
+        self.assertIn('syncTabListViewport', method('buildScreen'))
+
+    def test_resume_includes_filtered_article_until_filter_change(self):
+        self.assertIn('resumeArticleId_', method('rebuildRows'))
+        self.assertIn('resumeArticleId_.clear()', method('applySetting'))
+
+    def test_home_is_not_reader_back(self):
+        reader = ROOT / 'src/activities/reader'
+        for source, action in [('ReaderActivity.cpp', 'EndOfBookOptions::Action::GoHome'),
+                               ('EpubReaderActivity.cpp', 'MenuAction::GO_HOME')]:
+            branch = (reader / source).read_text().split(action + ':', 1)[1].split('return', 1)[0]
+            self.assertIn('onGoHome();', branch)
+        self.assertIn('->leaveReader()', (reader / 'ReaderActivity.cpp').read_text())
+
+    def test_detail_ruby_value_is_live(self):
+        detail = (ROOT / 'src/activities/later/LaterArticleActivity.cpp').read_text()
+        screen = detail.split('LaterArticleActivity::buildScreen(', 1)[1].split('\n}', 1)[0]
+        self.assertIn('LATER_READING.rubyEnabled()', screen)
+
+    def test_reader_switch_uses_prepared_path_without_regeneration(self):
+        detail = (ROOT / 'src/activities/later/LaterArticleActivity.cpp').read_text()
+        prepared = detail.split('LaterArticleActivity::openPreparedView(', 1)[1].split('\n}', 1)[0]
+        self.assertIn('openPreparedView(std::get<FilePathResult>(result.data).path)', prepared)
+        self.assertNotIn('buildArticleEpub', prepared)
+        self.assertNotIn('openView(', prepared)
+        direct = detail.split('LaterArticleActivity::openView(', 1)[1].split('\n}', 1)[0]
+        self.assertIn('view == later::ArticleView::Translation', direct)
+        self.assertIn('buildArticleEpub', direct)
+
+    def test_sync_renders_each_stage_and_resets_view(self):
+        sync = method('runSync')
+        for stage in ('IndexDownload', 'IndexValidation', 'ArticleDownload', 'CatalogValidation', 'Publication'):
+            self.assertIn('SyncStage::' + stage, sync)
+        self.assertGreaterEqual(sync.count('requestUpdateAndWait()'), 2)
+        self.assertIn('resetFiltersForSync()', sync)
+        self.assertIn('SyncResetUnsaved', sync)
+        self.assertIn('SyncSuccess', sync)
+        self.assertIn('visibleArticles_.size()', sync)
+        self.assertIn('later::syncLogLine(uiLog)', sync)
+        self.assertIn('later::syncLogLine(progressLine)', sync)
+        self.assertIn('statusMessage_ = later::uiText(text)', sync)
+        self.assertIn('syncDetail_ = error', sync)
+        self.assertLess(sync.index('later::syncLogLine(uiLog)'), sync.index('later::syncLogLine("sync end")'))
+        self.assertIn('settings=%s', sync)
+        for vector in ('rows_', 'subtitles_', 'visibleArticles_'):
+            self.assertLess(sync.index('.swap(' + vector + ')'), sync.index('LATER_READING.sync('))
+
+    def test_pickers(self):
+        self.assertIn('setRubyEnabled', method('showSettings'))
+        self.assertIn('setFilter', method('showSettings'))
+        self.assertIn('setSelectedCategory', method('showCategories'))
+        self.assertIn('popup_.handleInput', method('handleCustomInput'))
+        self.assertIn('popup_.processRender', method('render'))
+
+
+if __name__ == '__main__':
+    unittest.main()

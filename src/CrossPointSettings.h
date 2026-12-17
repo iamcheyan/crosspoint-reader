@@ -376,6 +376,10 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t readerMenuStyle = READER_MENU_LIST;
   // SD card font family name (empty = use built-in fontFamily)
   char sdFontFamilyName[32] = "";
+  // Explicit reader choices are not replaced by automatic language downloads.
+  bool readerFontExplicit = false;
+  // Bit per automatically offered CJK family that the user explicitly deleted.
+  uint8_t cjkAutoFontSuppressed = 0;
   // SD card font family to use for the whole UI (menus, home);
   // empty = the built-in UI font. Bound to the UI font slots at boot and on
   // change. Independent of the reader font above.

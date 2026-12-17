@@ -7,6 +7,8 @@
 #include "FontInstaller.h"
 #include "SdCardFont.h"
 #include "activities/UiListActivity.h"
+#include "components/FontPreview.h"
+#include "components/OptionPopup.h"
 
 // JSON schema version of the fonts.json manifest. The canonical version for
 // the build tooling lives in lib/EpdFont/scripts/cpfont_version.py. This
@@ -29,13 +31,13 @@
 class FontDownloadActivity final : public UiListActivity {
  public:
   explicit FontDownloadActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
-                                const char* autoFamilyName = nullptr);
+                                const char* autoFamilyName = nullptr, const char* initialScriptTag = nullptr);
 
   void onEnter() override;
   void onExit() override;
   void render(RenderLock&&) override;
   bool preventAutoSleep() override {
-    return state_ == LOADING_MANIFEST || state_ == DOWNLOADING ||
+    return previewStatus_ == PreviewStatus::Loading || state_ == LOADING_MANIFEST || state_ == DOWNLOADING ||
            // The download is synchronous and blocks the main loop until it
            // completes, so activityManager.preventAutoSleep() is never polled
            // during downloading.
@@ -66,6 +68,7 @@ class FontDownloadActivity final : public UiListActivity {
   struct ManifestFamily {
     StrRef name = 0;
     StrRef description = 0;
+    ManifestFile preview;
     // Range into files_, which holds every family's files back to back.
     uint32_t fileStart = 0;
     uint32_t fileCount = 0;
@@ -75,11 +78,22 @@ class FontDownloadActivity final : public UiListActivity {
     bool hasUpdate = false;
   };
 
+  enum class PreviewStatus { Idle, Waiting, Loading, Ready, Unavailable };
   static constexpr size_t MAX_SCRIPT_GROUPS = 32;
 
   State state_ = WIFI_SELECTION;
   FontInstaller fontInstaller_;
   std::string autoFamilyName_;
+  std::string initialScriptTag_;
+  int initialScriptGroup_ = -1;
+  OptionPopup fontActions_;
+  int pendingUseFamily_ = -1;
+  std::unique_ptr<FontPreview> preview_;
+  PreviewStatus previewStatus_ = PreviewStatus::Idle;
+  int previewFamily_ = -1;
+  unsigned long previewChangedMs_ = 0;
+  // A single replaceable preview file bounds cache growth across the catalog.
+  static constexpr const char* previewPath_ = "/.crosspoint/font-preview.bmp";
 
   // Manifest data
   std::string baseUrl_;
@@ -115,14 +129,13 @@ class FontDownloadActivity final : public UiListActivity {
   // callback's own input pump); exit to home after the abort unwinds.
   bool goHomeRequested_ = false;
 
-  // Shared cache for group and family rows. It is rebuilt only when the visible
-  // list changes, never for cursor movement or tap flash repaints.
-  std::vector<std::string> rowLabels_;
-  std::vector<freeink::ui::ListItem> rowItems_;
-  bool rowsDirty_ = true;
-  void rebuildRowItems();
-  void rebuildGroupRowItems();
-  void rebuildFamilyRowItems();
+  // Reused by the visible-row provider; no per-family presentation arrays.
+  char rowValue_[32]{};
+  static void provideRow(void* context, uint16_t index, freeink::ui::ListItem& item);
+  int previewBandHeight() const;
+  bool handlePreview();
+  void loadPreview();
+  void drawPreview();
 
   int listCount() const override;
   void buildScreen(UiScreen& screen) override;
@@ -150,6 +163,8 @@ class FontDownloadActivity final : public UiListActivity {
   void suspendFontsForMutation(const char* familyName);
   void downloadFamily(ManifestFamily& family, bool preserveExistingFiles = false);
   void selectAutoFamilyForReading();
+  void showFontActions(int familyIndex);
+  void useFamily(int familyIndex);
   void downloadAll();
   void updateAll();
   static bool computeFileCrc32(const char* path, uint32_t& outCrc, size_t expectedSize);
@@ -163,12 +178,14 @@ class FontDownloadActivity final : public UiListActivity {
   void onDeleteConfirmationResult(const ActivityResult& result);
   int familyIndexFromList(int listIndex) const;
   int listItemCount() const;
-  bool hasGroupScreen() const { return !scriptGroupLabels_.empty(); }
+  bool hasGroupScreen() const { return initialScriptTag_.empty() && !scriptGroupLabels_.empty(); }
+  void openInitialGroup();
   int groupListItemCount() const { return 1 + static_cast<int>(scriptGroupLabels_.size()); }
   int groupMemberCount(int scriptGroupIndex) const;
   void buildFilteredIndices(int groupListIndex);
   void enterGroup(int groupListIndex);
   size_t totalDownloadSize() const;
   size_t totalUpdateSize() const;
+  static void formatSizeTo(char* buffer, size_t capacity, size_t bytes);
   static std::string formatSize(size_t bytes);
 };

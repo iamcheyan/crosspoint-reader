@@ -24,7 +24,7 @@ def enum(name):
 methods = "\n".join([
     section("void WifiSelectionActivity::loadEnvCredentials(", "void WifiSelectionActivity::onExit("),
     section("void WifiSelectionActivity::selectNetwork(", "void WifiSelectionActivity::promptPasswordEntry("),
-    section("bool WifiSelectionActivity::tryConfiguredCredential(", "bool WifiSelectionActivity::hasAttemptedAutoSsid("),
+    section("bool WifiSelectionActivity::tryConfiguredCredential(", "void WifiSelectionActivity::handleAutoConnectFailure("),
     section("void WifiSelectionActivity::checkConnectionStatus(", "void WifiSelectionActivity::loop("),
 ])
 
@@ -44,6 +44,7 @@ struct WifiNetworkInfo {
   std::string ssid;
   bool isEncrypted = true;
   bool isHiddenPlaceholder = false;
+  bool hasSavedPassword = false;
 };
 struct WifiCredential { std::string ssid, password; };
 struct Store {
@@ -96,6 +97,7 @@ struct WifiSelectionActivity {
   WifiSelectionState state = WifiSelectionState::NETWORK_LIST;
   int attempts = 0, prompts = 0, hiddenPrompts = 0, updates = 0, autoFailures = 0, completions = 0;
   bool completedConnected = false;
+  void (*connectionObserver)(bool) = nullptr;
   int savePromptSelection = -1;
   void* renderer = nullptr;
   unsigned long connectionStartTime = 0;
@@ -103,6 +105,11 @@ struct WifiSelectionActivity {
   void loadEnvCredentials();
   void selectNetwork(int);
   bool tryConfiguredCredential();
+  bool hasAttemptedAutoSsid(const std::string&) const;
+  bool tryAutoConnectCredential(const WifiCredential&);
+  bool tryNextSavedNetworkFromScan();
+  std::vector<std::string> autoAttemptedSsids;
+  bool manualNetworkListRequested = false;
   void checkConnectionStatus();
   void handleConnectionFailure();
   void promptHiddenSsid() { ++hiddenPrompts; }
@@ -127,6 +134,12 @@ int main() {
   fromEnv.loadEnvCredentials();
   assert(fromEnv.envCredentials.size() == 2 && fromEnv.attempts == 0);
   assert(Storage.reads.size() == 2 && Storage.reads.back() == "/.env");
+  WifiSelectionActivity automatic;
+  automatic.envCredentials = fromEnv.envCredentials;
+  automatic.networks = {{"unknown"}, {"second"}};
+  assert(automatic.tryNextSavedNetworkFromScan() && automatic.autoConnecting);
+  assert(automatic.credentialSource == WifiCredentialSource::Environment && automatic.selectedSSID == "second");
+  assert(!automatic.tryNextSavedNetworkFromScan());
   fromEnv.networks.push_back({"second"});
   WIFI_STORE.saved = WifiCredential{"second", "outdated-pass"};
   fromEnv.selectNetwork(0);

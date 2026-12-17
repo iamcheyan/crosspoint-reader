@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "ProgressFile.h"
+#include "later/LaterReadingProgress.h"
 
 namespace EpubReaderUtils {
 
@@ -34,9 +35,10 @@ inline bool saveProgress(const Epub& epub, int spineIndex, int pageNumber, int p
     data[9] = (*visibleTextOffset >> 24) & 0xFF;
     dataSize = sizeof(data);
   }
-  if (!ProgressFile::writeAtomic(epub.getCachePath(), data, dataSize)) {
+  // Resume prefers the shared position. Never advance its fallback ahead of it.
+  if (!later::progressDir(epub.getPath()).empty() && (!visibleTextOffset || !later::saveProgress(epub.getPath(), data)))
     return false;
-  }
+  if (!ProgressFile::writeAtomic(epub.getCachePath(), data, dataSize)) return false;
   LOG_DBG("ERS", "Progress saved: spine=%d offset=%u page=%d", spineIndex, visibleTextOffset.value_or(0), pageNumber);
   return true;
 }

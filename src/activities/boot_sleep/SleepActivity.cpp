@@ -735,17 +735,7 @@ void releaseSdFontCachesForDecode(const GfxRenderer& renderer) {
 void SleepActivity::onEnter() {
   Activity::onEnter();
 
-  const bool renderQuickResume =
-      SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::QUICK_RESUME ||
-      (fromTimeout &&
-       SETTINGS.quickResumeSleepScreen == CrossPointSettings::QUICK_RESUME_SLEEP_SCREEN::QUICK_RESUME_AFTER_TIMEOUT);
-
-  if (renderQuickResume) {
-    // Quick Resume keeps the current frame as-is, so the driver's inversion
-    // state stays too: a night-mode page sleeps in night polarity, and the
-    // moon icon inverts with it at transfer like any other draw.
-    return renderLastScreenSleepScreen();
-  }
+  if (retainFrame) return renderLastScreenSleepScreen();
 
   const bool frameWasInverted = display.isInverted();
 
@@ -1174,6 +1164,33 @@ void SleepActivity::renderCoverSleepScreen() const {
 }
 
 void SleepActivity::renderLastScreenSleepScreen() const {
+  if (gpio.deviceIsX3()) {
+    // Match the physical bottom guides even when the retained page is rotated.
+    const auto orientation = renderer.getOrientation();
+    renderer.setOrientation(GfxRenderer::Orientation::Portrait);
+    // Bake night polarity into the saved pixels before adding a black bar.
+    if (display.isInverted()) {
+      renderer.invertScreen();
+      display.setInverted(false);
+    }
+    // Span both RoundedRaff button groups, including their gap.
+    constexpr int x = 20;
+    constexpr int height = 30;
+    const int width = renderer.getScreenWidth() - 2 * x;
+    const int y = renderer.getScreenHeight() - height - 10;
+    const int textY = y + (height - renderer.getLineHeight(UI_10_FONT_ID)) / 2;
+    renderer.fillRoundedRect(x, y, width, height, height / 2, Color::Black);
+    const char* wake = SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::SLEEP ? tr(STR_SLEEP_WAKE_SHORT)
+                                                                                       : tr(STR_SLEEP_WAKE_LONG);
+    const char* sleeping = tr(STR_SLEEPING);
+    const int leftX = x + (width / 2 - renderer.getTextWidth(UI_10_FONT_ID, sleeping)) / 2;
+    const int rightX = x + width / 2 + (width / 2 - renderer.getTextWidth(UI_10_FONT_ID, wake)) / 2;
+    renderer.drawText(UI_10_FONT_ID, leftX, textY, sleeping, false);
+    renderer.drawText(UI_10_FONT_ID, rightX, textY, wake, false);
+    renderer.setOrientation(orientation);
+    renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
+    return;
+  }
   int top, right, bottom, left;
   renderer.getOrientedViewableTRBL(&top, &right, &bottom, &left);
   // Clear the rounded bottom corner too: how far its arc cuts in at the icon's bottom row.
@@ -1187,11 +1204,7 @@ void SleepActivity::renderLastScreenSleepScreen() const {
   // Only the moon differs from the displayed frame, so a differential FAST
   // update adds it without the flashing clean pass (which sweeps the panel
   // through the inverse — a full white flash on a night-mode page).
-  if (gpio.deviceIsX3()) {
-    renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
-  } else {
-    renderer.displayBuffer(HalDisplay::FAST_REFRESH);
-  }
+  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }
 
 void SleepActivity::renderBlankSleepScreen() const {
