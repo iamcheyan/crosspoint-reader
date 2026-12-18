@@ -10,18 +10,18 @@
 #include "network/HttpDownloader.h"
 #ifdef ESP_PLATFORM
 #include <Memory.h>
-#include <esp_crt_bundle.h>
-#include <esp_http_client.h>
-#endif
+#include <SecureHttpClient.h>
+#include <WiFi.h>
 
-#include <netdb.h>
+#include "network/WifiPowerSaveGuard.h"
+#endif
 
 #include <algorithm>
 #include <cctype>
-#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <memory>
 #include <utility>
 
 namespace later {
@@ -41,17 +41,25 @@ class SyncLog {
   }
   void line(const char* text) {
     if (!available_) return;
-    file_.write(text, strlen(text));
-    file_.write("\n", 1);
+    writeSyncLogText(file_, text, strlen(text));
     file_.flush();
   }
   void event(const char* phase, const std::string& value) {
     if (!available_) return;
     char prefix[48];
     const int size = snprintf(prefix, sizeof(prefix), "%s: ", phase);
-    if (size > 0) file_.write(prefix, std::min(static_cast<size_t>(size), sizeof(prefix) - 1));
-    file_.write(value.data(), value.size());
-    file_.write("\n", 1);
+    const size_t prefixLength = size > 0 ? std::min(static_cast<size_t>(size), sizeof(prefix) - 1) : 0;
+    size_t offset = 0;
+    while (offset <= value.size()) {
+      const size_t newline = value.find('\n', offset);
+      const size_t end = newline == std::string::npos ? value.size() : newline;
+      writeSyncLogPrefix(file_);
+      if (offset == 0 && prefixLength) file_.write(prefix, prefixLength);
+      if (end > offset) file_.write(value.data() + offset, end - offset);
+      file_.write("\n", 1);
+      if (newline == std::string::npos) break;
+      offset = newline + 1;
+    }
     file_.flush();
   }
 
@@ -62,29 +70,55 @@ class SyncLog {
 
 enum class FetchFailure { None, Dns, Tls, Http, TooLarge, FileIo, Memory, Transfer };
 
-// mbedTLS reports MBEDTLS_ERR_SSL_ALLOC_FAILED as -0x7F00. The ESP TLS
-// diagnostic path can expose its absolute value (32512), so accept either form.
-constexpr int MBEDTLS_SSL_ALLOC_FAILED_VALUE = 0x7F00;
-
-[[maybe_unused]] bool isTlsAllocationFailure(const int error) {
-  return error == MBEDTLS_SSL_ALLOC_FAILED_VALUE || error == -MBEDTLS_SSL_ALLOC_FAILED_VALUE;
-}
-
 struct FetchResult {
   FetchFailure failure = FetchFailure::None;
   int status = 0;
-  int tlsError = 0;
-  int tlsFlags = 0;
-  int socketError = 0;
+  unsigned freeHeap = 0;
+  unsigned maxAlloc = 0;
   int64_t epoch = 0;
 };
+
+constexpr uint32_t kMinArticleFreeHeap = 24000;
+constexpr uint32_t kMinArticleMaxAlloc = 18000;
+
+#ifdef ESP_PLATFORM
+struct SyncHttpSession {
+  WifiPowerSaveGuard psGuard;
+  std::unique_ptr<freeink::SecureHttpClient> client;
+
+  bool init() {
+    client = makeUniqueNoThrow<freeink::SecureHttpClient>();
+    if (!client) return false;
+    client->setTimeout(15000);
+    // Match HttpDownloader / PluginHttp: wolfSSL has no CA bundle wired up, and
+    // system mbedTLS cannot fit its 16KB+ contiguous handshake buffers in X3 RAM.
+    client->setInsecure();
+    client->setFollowRedirects(0);
+    client->setReuse(true);
+    client->setUserAgent("CrossPoint-ESP32-" CROSSPOINT_VERSION);
+    return true;
+  }
+
+  void close() {
+    if (client) {
+      client->end();
+      client.reset();
+    }
+  }
+};
+#else
+struct SyncHttpSession {
+  bool init() { return true; }
+  void close() {}
+};
+#endif
 
 std::string fetchFailureText(const FetchResult& result) {
   switch (result.failure) {
     case FetchFailure::Dns:
       return "DNS 解析失败";
     case FetchFailure::Tls:
-      return "TLS 握手或证书验证失败";
+      return "TLS 握手或连接失败";
     case FetchFailure::Http:
       return "HTTP 响应异常 (" + std::to_string(result.status) + ")";
     case FetchFailure::TooLarge:
@@ -101,86 +135,74 @@ std::string fetchFailureText(const FetchResult& result) {
   return "网络请求失败";
 }
 
-FetchResult fetchJson(const std::string& url, const std::string& dest, size_t limit) {
+FetchResult fetchJson(SyncHttpSession& session, const std::string& url, const std::string& dest, size_t limit) {
 #ifdef ESP_PLATFORM
-  // Only the unpublished generation is writable. Never follow redirects or bypass CA verification.
-  auto config = makeUniqueNoThrow<esp_http_client_config_t>();
-  if (!config) return {FetchFailure::Memory, 0};
-  config->url = url.c_str();
-  config->crt_bundle_attach = esp_crt_bundle_attach;
-  config->disable_auto_redirect = true;
-  config->timeout_ms = 12000;
-  // The sync endpoint serves small JSON files. Keep HTTP buffers bounded so
-  // they do not compete with mbedTLS for scarce contiguous internal RAM.
-  config->buffer_size = 1024;
-  config->buffer_size_tx = 512;
-#if CONFIG_MBEDTLS_DYNAMIC_BUFFER
-  // Free the large TLS RX record buffer after the handshake; downloads are
-  // streamed through the bounded HTTP buffer above.
-  config->tls_dyn_buf_strategy = HTTP_TLS_DYN_BUF_RX_STATIC;
-#endif
-  auto client = esp_http_client_init(config.get());
-  if (!client) return {FetchFailure::Memory, 0};
-  ScopedCleanup cleanup{[client] { esp_http_client_cleanup(client); }};
-  if (esp_http_client_open(client, 0) != ESP_OK) {
-    int tlsError = 0;
-    int tlsFlags = 0;
-    esp_http_client_get_and_clear_last_tls_error(client, &tlsError, &tlsFlags);
-    const int socketError = esp_http_client_get_errno(client);
-    const int64_t epoch = static_cast<int64_t>(time(nullptr));
-    if (socketError == EAI_NONAME || socketError == EAI_AGAIN || socketError == ENOENT) {
-      return {FetchFailure::Dns, 0, tlsError, tlsFlags, socketError, epoch};
-    }
-    if (tlsError || tlsFlags) {
-      if (isTlsAllocationFailure(tlsError)) return {FetchFailure::Memory, 0, tlsError, tlsFlags, socketError, epoch};
-      return {FetchFailure::Tls, 0, tlsError, tlsFlags, socketError, epoch};
-    }
-    if (ESP.getFreeHeap() < HttpDownloader::MIN_TLS_FREE_HEAP ||
-        ESP.getMaxAllocHeap() < HttpDownloader::MIN_TLS_MAX_ALLOC)
-      return {FetchFailure::Memory, 0, tlsError, tlsFlags, socketError, epoch};
-    return {FetchFailure::Transfer, 0, tlsError, tlsFlags, socketError, epoch};
-  }
-  const auto length = esp_http_client_fetch_headers(client);
-  const int status = esp_http_client_get_status_code(client);
-  if (length < 0 || status < 0) {
-    int tlsError = 0;
-    int tlsFlags = 0;
-    esp_http_client_get_and_clear_last_tls_error(client, &tlsError, &tlsFlags);
-    const int socketError = esp_http_client_get_errno(client);
-    const int64_t epoch = static_cast<int64_t>(time(nullptr));
-    if (tlsError || tlsFlags) {
-      if (isTlsAllocationFailure(tlsError)) return {FetchFailure::Memory, 0, tlsError, tlsFlags, socketError, epoch};
-      return {FetchFailure::Tls, 0, tlsError, tlsFlags, socketError, epoch};
-    }
-    if (socketError == EAI_NONAME || socketError == EAI_AGAIN || socketError == ENOENT) {
-      return {FetchFailure::Dns, 0, tlsError, tlsFlags, socketError, epoch};
-    }
-    if (ESP.getFreeHeap() < HttpDownloader::MIN_TLS_FREE_HEAP ||
-        ESP.getMaxAllocHeap() < HttpDownloader::MIN_TLS_MAX_ALLOC)
-      return {FetchFailure::Memory, 0, tlsError, tlsFlags, socketError, epoch};
-    return {FetchFailure::Transfer, 0, tlsError, tlsFlags, socketError, epoch};
-  }
-  if (status != 200) return {FetchFailure::Http, status};
-  if (length > static_cast<int64_t>(limit)) return {FetchFailure::TooLarge, status};
+  // Only the unpublished generation is writable. Never follow redirects.
+  if (!session.client)
+    return {FetchFailure::Memory, 0, static_cast<unsigned>(ESP.getFreeHeap()),
+            static_cast<unsigned>(ESP.getMaxAllocHeap()), static_cast<int64_t>(time(nullptr))};
+  freeink::SecureHttpClient& http = *session.client;
+  if (!http.begin(url))
+    return {FetchFailure::Transfer, 0, static_cast<unsigned>(ESP.getFreeHeap()),
+            static_cast<unsigned>(ESP.getMaxAllocHeap()), static_cast<int64_t>(time(nullptr))};
+
   HalFile file;
-  if (!Storage.openFileForWrite("LATER", dest, file)) return {FetchFailure::FileIo, status};
-  char buffer[192];
+  bool fileOpened = false;
+  bool tooLarge = false;
+  bool fileError = false;
   size_t total = 0;
-  // fetch_headers can already have parsed the last byte into the client's read buffer.
-  while (true) {
-    const int n = esp_http_client_read(client, buffer, sizeof(buffer));
-    if (n == 0) break;
-    if (n < 0) return {FetchFailure::Transfer, status};
-    if (static_cast<size_t>(n) > limit - total) return {FetchFailure::TooLarge, status};
-    if (file.write(buffer, n) != static_cast<size_t>(n)) return {FetchFailure::FileIo, status};
-    total += n;
+  const int status = http.GET([&](const uint8_t* data, const size_t len) -> bool {
+    const int st = http.getStatus();
+    if (st != 200) return false;
+    if (http.hasContentLength() && http.getContentLength() > limit) {
+      tooLarge = true;
+      return false;
+    }
+    if (len > limit - total) {
+      tooLarge = true;
+      return false;
+    }
+    if (!fileOpened) {
+      if (!Storage.openFileForWrite("LATER", dest, file)) {
+        fileError = true;
+        return false;
+      }
+      fileOpened = true;
+    }
+    if (len > 0 && file.write(data, len) != len) {
+      fileError = true;
+      return false;
+    }
+    total += len;
+    return true;
+  });
+  if (fileOpened && !file.close()) fileError = true;
+
+  const unsigned freeHeap = static_cast<unsigned>(ESP.getFreeHeap());
+  const unsigned maxAlloc = static_cast<unsigned>(ESP.getMaxAllocHeap());
+  const int64_t epoch = static_cast<int64_t>(time(nullptr));
+
+  if (tooLarge) return {FetchFailure::TooLarge, status, freeHeap, maxAlloc, epoch};
+  if (fileError) return {FetchFailure::FileIo, status, freeHeap, maxAlloc, epoch};
+  if (status < 0) {
+    if (WiFi.status() != WL_CONNECTED) {
+      return {FetchFailure::Transfer, status, freeHeap, maxAlloc, epoch};
+    }
+    if (freeHeap < HttpDownloader::MIN_TLS_FREE_HEAP || maxAlloc < HttpDownloader::MIN_TLS_MAX_ALLOC) {
+      return {FetchFailure::Memory, status, freeHeap, maxAlloc, epoch};
+    }
+    if (!freeink::hostResolves("raw.githubusercontent.com")) {
+      return {FetchFailure::Dns, status, freeHeap, maxAlloc, epoch};
+    }
+    return {FetchFailure::Tls, status, freeHeap, maxAlloc, epoch};
   }
-  if (!file.close()) return {FetchFailure::FileIo, status};
-  if (!total || (length > 0 && total != static_cast<size_t>(length)) ||
-      !esp_http_client_is_complete_data_received(client))
-    return {FetchFailure::Transfer, status};
+  if (status != 200) return {FetchFailure::Http, status, freeHeap, maxAlloc, epoch};
+  if (!total || !http.responseComplete() || (http.hasContentLength() && total != http.getContentLength())) {
+    return {FetchFailure::Transfer, status, freeHeap, maxAlloc, epoch};
+  }
   return {};
 #else
+  (void)session;
   const auto result = HttpDownloader::downloadToFile(url, dest, nullptr, nullptr, "", "", {}, false, limit);
   if (result == HttpDownloader::OK) return {};
   if (result == HttpDownloader::FILE_ERROR) return {FetchFailure::FileIo, 0};
@@ -732,65 +754,96 @@ bool LaterReadingStore::sync(const SyncProgress& progress, std::string& error, s
     fail("内存不足，无法下载索引");
     return false;
   }
-  const auto indexFetch = fetchJson(config_.articleUrl(config_.indexPath()), indexDest, kMaxIndexBytes);
-  if (indexFetch.failure != FetchFailure::None) {
-    log.event("http", "index failed: " + fetchFailureText(indexFetch));
-    std::string failure = "索引下载失败：" + fetchFailureText(indexFetch);
-    if (indexFetch.failure == FetchFailure::Tls || indexFetch.failure == FetchFailure::Memory ||
-        indexFetch.failure == FetchFailure::Transfer) {
-      char diagnostic[144];
-      snprintf(diagnostic, sizeof(diagnostic), "连接诊断：TLS=%d 标志=0x%x Socket=%d 设备时间=%lld",
-               indexFetch.tlsError, indexFetch.tlsFlags, indexFetch.socketError,
-               static_cast<long long>(indexFetch.epoch));
-      log.line(diagnostic);
-      failure += "；";
-      failure += diagnostic;
-    }
-    return fail(failure);
-  }
-  log.line("http: index status=200");
-  report.phase = "index validation";
-  if (progress) progress(0, 0, SyncStage::IndexValidation);
-  std::vector<std::string> articlePaths;
+  size_t total = 0;
   {
-    std::string indexText;
-    if (!Storage.readFileToString("LATER", indexDest, kMaxIndexBytes, indexText)) return fail("索引读取失败");
-    JsonDocument indexDoc;
-    if (deserializeJson(indexDoc, indexText) || !indexDoc.is<JsonArrayConst>()) return fail("远端文章索引格式无效");
-    const JsonArrayConst paths = indexDoc.as<JsonArrayConst>();
-    if (paths.isNull() || !paths.size() || paths.size() > kMaxArticles) return fail("远端文章数量无效");
-    articlePaths.reserve(paths.size());
-    for (JsonVariantConst item : paths) {
-      const char* value = item.as<const char*>();
-      std::string id;
-      if (!value || !isValidArticlePath(value, id)) return fail("远端索引包含不安全路径");
-      if (std::find(articlePaths.begin(), articlePaths.end(), value) != articlePaths.end()) return fail("索引重复");
-      articlePaths.emplace_back(value);
+    SyncHttpSession session;
+    if (!session.init()) {
+      fail("内存不足，无法下载索引");
+      return false;
     }
-  }
-  const size_t total = articlePaths.size();
+    const auto indexFetch = fetchJson(session, config_.articleUrl(config_.indexPath()), indexDest, kMaxIndexBytes);
+    if (indexFetch.failure != FetchFailure::None) {
+      log.event("http", "index failed: " + fetchFailureText(indexFetch));
+      std::string failure = "索引下载失败：" + fetchFailureText(indexFetch);
+      if (indexFetch.failure == FetchFailure::Tls || indexFetch.failure == FetchFailure::Memory ||
+          indexFetch.failure == FetchFailure::Transfer) {
+        char diagnostic[144];
+        snprintf(diagnostic, sizeof(diagnostic), "连接诊断：状态=%d 空闲=%u 最大块=%u 设备时间=%lld", indexFetch.status,
+                 indexFetch.freeHeap, indexFetch.maxAlloc, static_cast<long long>(indexFetch.epoch));
+        log.line(diagnostic);
+        failure += "；";
+        failure += diagnostic;
+      }
+      return fail(failure);
+    }
+    log.line("http: index status=200");
+    report.phase = "index validation";
+    if (progress) progress(0, 0, SyncStage::IndexValidation);
+    std::vector<std::string> articlePaths;
+    {
+      JsonDocument indexDoc;
+      bool indexOpenOk = false;
+      bool indexParseOk = false;
+      {
+        HalFile indexFile;
+        if (Storage.openFileForRead("LATER", indexDest, indexFile) && indexFile.size() <= kMaxIndexBytes) {
+          indexOpenOk = true;
+          struct IndexReader {
+            HalFile& file;
+            uint8_t buffer[256];
+            int pos = 0;
+            int count = 0;
+            int read() {
+              if (pos >= count) {
+                count = file.read(buffer, sizeof(buffer));
+                if (count <= 0) return -1;
+                pos = 0;
+              }
+              return buffer[pos++];
+            }
+          } reader{indexFile, {}};
+          indexParseOk = !deserializeJson(indexDoc, reader) && indexDoc.is<JsonArrayConst>();
+        }
+        if (indexFile.isOpen()) indexFile.close();
+      }
+      if (!indexOpenOk) return fail("索引读取失败");
+      if (!indexParseOk) return fail("远端文章索引格式无效");
+      const JsonArrayConst paths = indexDoc.as<JsonArrayConst>();
+      if (paths.isNull() || !paths.size() || paths.size() > kMaxArticles) return fail("远端文章数量无效");
+      articlePaths.reserve(paths.size());
+      for (JsonVariantConst item : paths) {
+        const char* value = item.as<const char*>();
+        std::string id;
+        if (!value || !isValidArticlePath(value, id)) return fail("远端索引包含不安全路径");
+        if (std::find(articlePaths.begin(), articlePaths.end(), value) != articlePaths.end()) return fail("索引重复");
+        articlePaths.emplace_back(value);
+      }
+    }
+    total = articlePaths.size();
 
-  report.phase = "article download";
-  for (size_t i = 0; i < total; ++i) {
-    const auto& path = articlePaths[i];
-    std::string expectedId;
-    isValidArticlePath(path, expectedId);
-    if (progress) progress(i + 1, total, SyncStage::ArticleDownload);
-    if (ESP.getFreeHeap() < HttpDownloader::MIN_TLS_FREE_HEAP ||
-        ESP.getMaxAllocHeap() < HttpDownloader::MIN_TLS_MAX_ALLOC) {
-      return fail("内存不足，文章同步中止");
+    report.phase = "article download";
+    for (size_t i = 0; i < total; ++i) {
+      const auto& path = articlePaths[i];
+      std::string expectedId;
+      isValidArticlePath(path, expectedId);
+      if (progress) progress(i + 1, total, SyncStage::ArticleDownload);
+      if (ESP.getFreeHeap() < kMinArticleFreeHeap || ESP.getMaxAllocHeap() < kMinArticleMaxAlloc) {
+        return fail("内存不足，文章同步中止");
+      }
+      const std::string articleDest = base + "/" + path;
+      log.event("article", "request " + std::to_string(i + 1) + "/" + std::to_string(total) +
+                               " free=" + std::to_string(ESP.getFreeHeap()) +
+                               " max_alloc=" + std::to_string(ESP.getMaxAllocHeap()));
+      const FetchResult articleFetch = fetchJson(session, config_.articleUrl(path), articleDest, kMaxArticleBytes);
+      if (articleFetch.failure != FetchFailure::None) {
+        log.event("article", "download failed: " + fetchFailureText(articleFetch));
+        return fail("文章下载失败: " + expectedId + "（" + fetchFailureText(articleFetch) + "）");
+      }
+      log.line("article: downloaded; validation pending");
     }
-    const std::string articleDest = base + "/" + path;
-    log.event("article", "request " + std::to_string(i + 1) + "/" + std::to_string(total) + " free=" +
-                             std::to_string(ESP.getFreeHeap()) + " max_alloc=" + std::to_string(ESP.getMaxAllocHeap()));
-    const FetchResult articleFetch = fetchJson(config_.articleUrl(path), articleDest, kMaxArticleBytes);
-    if (articleFetch.failure != FetchFailure::None) {
-      log.event("article", "download failed: " + fetchFailureText(articleFetch));
-      return fail("文章下载失败: " + expectedId + "（" + fetchFailureText(articleFetch) + "）");
-    }
-    log.line("article: downloaded; validation pending");
+    std::vector<std::string>().swap(articlePaths);
+    session.close();
   }
-  std::vector<std::string>().swap(articlePaths);
   report.phase = "catalog validation";
   if (progress) progress(0, total, SyncStage::CatalogValidation);
   LaterReadingStore staged;

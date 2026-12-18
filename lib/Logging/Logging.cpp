@@ -5,6 +5,8 @@
 
 #include <string>
 
+#include "../../src/util/LogTimestamp.h"
+
 #define MAX_ENTRY_LEN 256
 #define MAX_LOG_LINES 16
 
@@ -41,16 +43,14 @@ void logPrintf(const char* level, const char* origin, const char* format, ...) {
   va_start(args, format);
   char buf[MAX_ENTRY_LEN];
   char* c = buf;
-  // add timestamp, level and origin
   {
-    unsigned long ms = millis();
-    int len = snprintf(c, sizeof(buf), "[%lu] [%s] [%s] ", ms, level, origin);
-    // error while writing => return
+    char timestamp[32];
+    formatLogTimestamp(timestamp, sizeof(timestamp));
+    const int len = snprintf(c, sizeof(buf), "[%s] [%lu ms] [%s] [%s] ", timestamp, millis(), level, origin);
     if (len < 0) {
       va_end(args);
       return;
     }
-    // clamp c to be in buffer range
     c += std::min(len, MAX_ENTRY_LEN);
   }
   // add the user message

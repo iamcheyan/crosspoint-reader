@@ -18,8 +18,10 @@ LATER_READING_REF=main
 Both keys are optional. Only a canonical `https://github.com/<owner>/<repo>`
 URL is accepted. The firmware derives raw content URLs from that URL and
 validates `articles/index.json` and every listed `articles/<id>.json` before
-using them. No GitHub token or other credential is read or sent. HTTPS is
-verified by the firmware HTTP client.
+using them. No GitHub token or other credential is read or sent. Downloads use
+the firmware's wolfSSL HTTPS client with keep-alive session reuse and redirects
+disabled (matching the rest of the firmware, wolfSSL has no system CA bundle
+wired up).
 
 ## Local data and offline behavior
 
@@ -30,7 +32,9 @@ verified by the firmware HTTP client.
   guarantee of power-loss atomicity on FAT. An uncertain pointer write leaves
   both generations in place. Old generations are not automatically deleted;
   allow space for each sync. A valid current pointer takes precedence over a bad backup.
-- `/later-reading-sync.log` is overwritten when a sync starts. It records
+- `/later-reading-sync.log` is overwritten when a sync starts. Every line has
+  a UTC timestamp to millisecond precision when the device clock is trusted,
+  or an uptime-millisecond marker when wall-clock time is unavailable. It records
   human-readable sync stages, per-article progress, outcome, error category,
   connection diagnostics (TLS/socket codes and device clock when available),
   heap free/largest block, and catalog/UI counts. It does not contain URLs,

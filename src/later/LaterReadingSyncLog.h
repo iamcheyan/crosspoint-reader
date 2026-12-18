@@ -3,40 +3,51 @@
 #include <HalStorage.h>
 
 #include <algorithm>
-#include <cstdio>
 #include <cstring>
-#include <ctime>
+
+#include "util/LogTimestamp.h"
 
 namespace later {
 constexpr const char* kSyncLogPath = "/later-reading-sync.log";
 
-inline void syncTimestamp(char (&buffer)[32]) {
-  const std::time_t now = std::time(nullptr);
-  std::tm utc{};
-  if (now > 0 && gmtime_r(&now, &utc)) {
-    std::strftime(buffer, sizeof(buffer), "%Y-%m-%dT%H:%M:%SZ", &utc);
-  } else {
-    std::strncpy(buffer, "time-unavailable", sizeof(buffer));
+inline void writeSyncLogPrefix(HalFile& file) {
+  char timestamp[32];
+  formatLogTimestamp(timestamp, sizeof(timestamp));
+  file.write("[", 1);
+  file.write(timestamp, std::strlen(timestamp));
+  file.write("] ", 2);
+}
+
+inline void writeSyncLogLine(HalFile& file, const char* text, const size_t length) {
+  writeSyncLogPrefix(file);
+  if (length) file.write(text, length);
+  file.write("\n", 1);
+}
+
+inline void writeSyncLogText(HalFile& file, const char* text, const size_t length) {
+  const char* line = text;
+  const char* const end = text + length;
+  while (line < end) {
+    const char* newline = static_cast<const char*>(std::memchr(line, '\n', end - line));
+    const char* lineEnd = newline ? newline : end;
+    writeSyncLogLine(file, line, static_cast<size_t>(lineEnd - line));
+    line = newline ? newline + 1 : end;
   }
+  if (length == 0 || text[length - 1] == '\n') writeSyncLogLine(file, "", 0);
 }
 
 inline void beginSyncLog() {
   HalFile file;
-  if (Storage.openFileForWrite("LATER", kSyncLogPath, file)) {
-    char timestamp[32]{};
-    syncTimestamp(timestamp);
-    char text[96];
-    const int size = std::snprintf(text, sizeof(text), "sync started: %s\nsync begin\nwifi: start\n", timestamp);
-    if (size > 0) file.write(text, std::min(static_cast<size_t>(size), sizeof(text) - 1));
-    file.close();
-  }
+  if (!Storage.openFileForWrite("LATER", kSyncLogPath, file)) return;
+  writeSyncLogLine(file, "sync begin", sizeof("sync begin") - 1);
+  writeSyncLogLine(file, "wifi: start", sizeof("wifi: start") - 1);
+  file.close();
 }
 
 inline void syncLogLine(const char* text) {
   auto file = Storage.open(kSyncLogPath, O_WRONLY | O_APPEND);
   if (!file) return;
-  file.write(text, std::strlen(text));
-  file.write("\n", 1);
+  writeSyncLogText(file, text, std::strlen(text));
   file.close();
 }
 }  // namespace later

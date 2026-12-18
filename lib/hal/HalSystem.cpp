@@ -9,6 +9,7 @@
 #include <esp_mac.h>
 #endif
 
+#include "../../src/util/LogTimestamp.h"
 #include "Arduino.h"
 #include "HalStorage.h"
 #include "Logging.h"
@@ -185,20 +186,18 @@ std::string getPanicInfo(bool full) {
     return panicMessage;
   } else {
     std::string info;
+    char timestamp[32];
+    formatLogTimestamp(timestamp, sizeof(timestamp));
+    const std::string stamp = "[" + std::string(timestamp) + "] ";
 
-    info += "CrossPoint version: " CROSSPOINT_VERSION;
-    const std::time_t now = std::time(nullptr);
-    std::tm utc{};
-    char timestamp[32] = "time-unavailable";
-    if (now > 0 && gmtime_r(&now, &utc)) std::strftime(timestamp, sizeof(timestamp), "%Y-%m-%dT%H:%M:%SZ", &utc);
-    info += "\n\nCrash timestamp (UTC): " + std::string(timestamp);
-    // A lockup or hardware watchdog resets without running any panic hook, so
-    // the reason and stack come back empty; the reset cause is then the only
-    // way to tell those apart from a true panic.
-    info += "\n\nReset reason: " + std::string(resetReasonName(esp_reset_reason()));
-    info += "\n\nPanic reason: " + std::string(panicMessage);
-    info += "\n\nLast logs:\n" + getLastLogs();
-    info += "\n\nStack memory:\n";
+    info += stamp + "CrossPoint version: " CROSSPOINT_VERSION "\n";
+    info += stamp + "Crash report generated at: " + std::string(timestamp) + "\n";
+    // The report metadata and captured stack are timestamped at report creation;
+    // each retained runtime log line carries its own event timestamp.
+    info += stamp + "Reset reason: " + std::string(resetReasonName(esp_reset_reason())) + "\n";
+    info += stamp + "Panic reason: " + std::string(panicMessage) + "\n";
+    info += stamp + "Last logs:\n" + getLastLogs();
+    info += stamp + "Stack memory:\n";
 
     auto toHex = [](uint32_t value) {
       char buffer[9];
@@ -209,7 +208,7 @@ std::string getPanicInfo(bool full) {
       if (panicStack[i].sp == 0) {
         break;
       }
-      info += "0x" + toHex(panicStack[i].sp) + ": ";
+      info += stamp + "0x" + toHex(panicStack[i].sp) + ": ";
       for (size_t j = 0; j < 8; j++) {
         info += "0x" + toHex(panicStack[i].spp[j]) + " ";
       }

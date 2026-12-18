@@ -2,7 +2,9 @@
 #include <HalStorage.h>
 #include <RecentBooksStore.h>
 
+#include <algorithm>
 #include <cassert>
+#include <cctype>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -24,6 +26,28 @@ std::string readSource(const std::filesystem::path& path) {
 void writeSource(const std::filesystem::path& path, const std::string& content) {
   std::ofstream output(path, std::ios::binary | std::ios::trunc);
   output << content;
+}
+
+bool hasMillisecondTimestamp(const std::string& line) {
+  return line.size() >= 27 && line[0] == '[' && std::all_of(line.begin() + 1, line.begin() + 5, ::isdigit) &&
+         line[5] == '-' && std::all_of(line.begin() + 6, line.begin() + 8, ::isdigit) && line[8] == '-' &&
+         std::all_of(line.begin() + 9, line.begin() + 11, ::isdigit) && line[11] == 'T' &&
+         std::all_of(line.begin() + 12, line.begin() + 14, ::isdigit) && line[14] == ':' &&
+         std::all_of(line.begin() + 15, line.begin() + 17, ::isdigit) && line[17] == ':' &&
+         std::all_of(line.begin() + 18, line.begin() + 20, ::isdigit) && line[20] == '.' &&
+         std::all_of(line.begin() + 21, line.begin() + 24, ::isdigit) && line[24] == 'Z' && line[25] == ']' &&
+         line[26] == ' ';
+}
+
+bool everyLineHasTimestamp(const std::string& text) {
+  size_t start = 0;
+  while (start < text.size()) {
+    const size_t end = text.find('\n', start);
+    const size_t lineEnd = end == std::string::npos ? text.size() : end;
+    if (!hasMillisecondTimestamp(text.substr(start, lineEnd - start))) return false;
+    start = end == std::string::npos ? text.size() : end + 1;
+  }
+  return true;
 }
 
 }  // namespace
@@ -82,16 +106,21 @@ int main(int argc, char** argv) {
   assert((stages == std::vector<Stage>{Stage::IndexDownload, Stage::IndexValidation, Stage::ArticleDownload,
                                        Stage::ArticleDownload, Stage::CatalogValidation, Stage::Publication}));
   const auto initialLog = readSource(laterTestPath(later::kSyncLogPath));
-  assert(initialLog.starts_with("sync started: "));
-  assert(initialLog.find("\nsync begin\nwifi: start\nwifi: connection failed\nwifi: connected\n") != std::string::npos);
+  assert(everyLineHasTimestamp(initialLog));
+  assert(initialLog.find("sync begin") != std::string::npos);
+  assert(initialLog.find("wifi: start") != std::string::npos);
+  assert(initialLog.find("wifi: connection failed") != std::string::npos);
+  assert(initialLog.find("wifi: connected") != std::string::npos);
   assert(initialLog.find("result=success") != std::string::npos);
   later::beginSyncLog();
   later::syncLogLine("wifi: cancelled");
   later::syncLogLine("result=cancelled phase=wifi");
   const auto cancelledLog = readSource(laterTestPath(later::kSyncLogPath));
-  assert(cancelledLog.starts_with("sync started: "));
-  assert(cancelledLog.find("\nsync begin\nwifi: start\nwifi: cancelled\nresult=cancelled phase=wifi\n") !=
-         std::string::npos);
+  assert(everyLineHasTimestamp(cancelledLog));
+  assert(cancelledLog.find("sync begin") != std::string::npos);
+  assert(cancelledLog.find("wifi: start") != std::string::npos);
+  assert(cancelledLog.find("wifi: cancelled") != std::string::npos);
+  assert(cancelledLog.find("result=cancelled phase=wifi") != std::string::npos);
   later::beginSyncLog();
   std::filesystem::remove(laterTestPath(later::kSyncLogPath));
   std::filesystem::create_directory(laterTestPath(later::kSyncLogPath));
