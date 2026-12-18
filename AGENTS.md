@@ -8,6 +8,8 @@ CrossPoint Reader is open-source e-reader firmware for Xteink and other FreeInk-
 
 This fork is intended for the **Xteink X3**. Prioritize X3 compatibility and its ESP32-C3 hardware constraints when developing, building, and validating changes. Select the X3-compatible firmware target and verify it before any flashing; do not assume builds for other devices are interchangeable.
 
+For firmware builds and test releases, build **only the X3 target** by default: use PlatformIO `default` for local development builds and `gh_release_rc` for X3 test-release firmware. The `x3-x4` asset name is the existing name for this X3-compatible build; it does not mean other device targets need to be built. Do not run an all-device build matrix or build other board profiles unless the human explicitly asks for those devices. Do not flash a physical device without explicit authorization.
+
 ## FreeInk SDK
 
 The [FreeInk SDK](freeink-sdk/) supplies the board profiles, hardware drivers,

@@ -151,6 +151,16 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
       StrId::STR_SIDE_BTN_LAYOUT, &CrossPointSettings::sideButtonLayout,
       {StrId::STR_PREV_NEXT, StrId::STR_NEXT_PREV, StrId::STR_DISABLED, StrId::STR_NEXT_NEXT, StrId::STR_PREV_PREV},
       "sideButtonLayout", StrId::STR_CAT_CONTROLS));
+#if FREEINK_DEVICE_X3
+  emit(SettingInfo::Enum(StrId::STR_LATER_LEFT_LONG_PRESS, &CrossPointSettings::laterReadingLeftLongPressAction,
+                         {StrId::STR_LATER_ACTION_NONE, StrId::STR_LATER_ACTION_FAVORITES, StrId::STR_LATER_ACTION_SYNC,
+                          StrId::STR_LATER_ACTION_MENU},
+                         "laterReadingLeftLongPressAction", StrId::STR_CAT_CONTROLS));
+  emit(SettingInfo::Enum(StrId::STR_LATER_RIGHT_LONG_PRESS, &CrossPointSettings::laterReadingRightLongPressAction,
+                         {StrId::STR_LATER_ACTION_NONE, StrId::STR_LATER_ACTION_FAVORITES, StrId::STR_LATER_ACTION_SYNC,
+                          StrId::STR_LATER_ACTION_MENU},
+                         "laterReadingRightLongPressAction", StrId::STR_CAT_CONTROLS));
+#endif
 #if FREEINK_DEVICE_PICCO
   emit(SettingInfo::Enum(StrId::STR_SLIDE_SWITCH, &CrossPointSettings::slideSwitchAction,
                          {StrId::STR_FRONTLIGHT, StrId::STR_NIGHT_MODE, StrId::STR_TOUCH_READER_CONTROLS},

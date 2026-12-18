@@ -1,6 +1,6 @@
 # CrossPoint website
 
-A trilingual, illustrated introduction to the iamcheyan/crosspoint-reader fork. The static site lives in `site/` and is deployed to GitHub Pages at `crosspoint.iamcheyan.com` by `.github/workflows/deploy-website.yml` when site changes reach the `main` branch.
+A trilingual, paper-inspired introduction to the iamcheyan/crosspoint-reader fork. The static site lives in `site/` and is deployed to GitHub Pages at `crosspoint.iamcheyan.com` by `.github/workflows/deploy-website.yml` when changes reach the `website` branch.
 
 ## Local preview
 
@@ -8,4 +8,4 @@ A trilingual, illustrated introduction to the iamcheyan/crosspoint-reader fork. 
 python3 -m http.server 8000 --directory site
 ```
 
-The site uses plain HTML, CSS, and JavaScript with Simplified Chinese, Japanese, and English copy. The language choice is saved in the current browser. The illustrations are drawn with HTML and CSS.
+The site uses plain HTML, CSS, and JavaScript with English, Simplified Chinese, and Japanese copy. The language choice is saved in the current browser. The cover photograph is from the repository's existing `docs/images/cover.jpg`.

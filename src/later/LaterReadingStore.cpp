@@ -62,6 +62,14 @@ class SyncLog {
 
 enum class FetchFailure { None, Dns, Tls, Http, TooLarge, FileIo, Memory, Transfer };
 
+// mbedTLS reports MBEDTLS_ERR_SSL_ALLOC_FAILED as -0x7F00. The ESP TLS
+// diagnostic path can expose its absolute value (32512), so accept either form.
+constexpr int MBEDTLS_SSL_ALLOC_FAILED_VALUE = 0x7F00;
+
+[[maybe_unused]] bool isTlsAllocationFailure(const int error) {
+  return error == MBEDTLS_SSL_ALLOC_FAILED_VALUE || error == -MBEDTLS_SSL_ALLOC_FAILED_VALUE;
+}
+
 struct FetchResult {
   FetchFailure failure = FetchFailure::None;
   int status = 0;
@@ -84,7 +92,7 @@ std::string fetchFailureText(const FetchResult& result) {
     case FetchFailure::FileIo:
       return "SD 卡读写失败";
     case FetchFailure::Memory:
-      return "内存不足";
+      return "TLS 握手内存不足";
     case FetchFailure::Transfer:
       return "网络传输中断";
     case FetchFailure::None:
@@ -102,6 +110,15 @@ FetchResult fetchJson(const std::string& url, const std::string& dest, size_t li
   config->crt_bundle_attach = esp_crt_bundle_attach;
   config->disable_auto_redirect = true;
   config->timeout_ms = 12000;
+  // The sync endpoint serves small JSON files. Keep HTTP buffers bounded so
+  // they do not compete with mbedTLS for scarce contiguous internal RAM.
+  config->buffer_size = 1024;
+  config->buffer_size_tx = 512;
+#if CONFIG_MBEDTLS_DYNAMIC_BUFFER
+  // Free the large TLS RX record buffer after the handshake; downloads are
+  // streamed through the bounded HTTP buffer above.
+  config->tls_dyn_buf_strategy = HTTP_TLS_DYN_BUF_RX_STATIC;
+#endif
   auto client = esp_http_client_init(config.get());
   if (!client) return {FetchFailure::Memory, 0};
   ScopedCleanup cleanup{[client] { esp_http_client_cleanup(client); }};
@@ -114,7 +131,10 @@ FetchResult fetchJson(const std::string& url, const std::string& dest, size_t li
     if (socketError == EAI_NONAME || socketError == EAI_AGAIN || socketError == ENOENT) {
       return {FetchFailure::Dns, 0, tlsError, tlsFlags, socketError, epoch};
     }
-    if (tlsError || tlsFlags) return {FetchFailure::Tls, 0, tlsError, tlsFlags, socketError, epoch};
+    if (tlsError || tlsFlags) {
+      if (isTlsAllocationFailure(tlsError)) return {FetchFailure::Memory, 0, tlsError, tlsFlags, socketError, epoch};
+      return {FetchFailure::Tls, 0, tlsError, tlsFlags, socketError, epoch};
+    }
     if (ESP.getFreeHeap() < HttpDownloader::MIN_TLS_FREE_HEAP ||
         ESP.getMaxAllocHeap() < HttpDownloader::MIN_TLS_MAX_ALLOC)
       return {FetchFailure::Memory, 0, tlsError, tlsFlags, socketError, epoch};
@@ -128,7 +148,10 @@ FetchResult fetchJson(const std::string& url, const std::string& dest, size_t li
     esp_http_client_get_and_clear_last_tls_error(client, &tlsError, &tlsFlags);
     const int socketError = esp_http_client_get_errno(client);
     const int64_t epoch = static_cast<int64_t>(time(nullptr));
-    if (tlsError || tlsFlags) return {FetchFailure::Tls, 0, tlsError, tlsFlags, socketError, epoch};
+    if (tlsError || tlsFlags) {
+      if (isTlsAllocationFailure(tlsError)) return {FetchFailure::Memory, 0, tlsError, tlsFlags, socketError, epoch};
+      return {FetchFailure::Tls, 0, tlsError, tlsFlags, socketError, epoch};
+    }
     if (socketError == EAI_NONAME || socketError == EAI_AGAIN || socketError == ENOENT) {
       return {FetchFailure::Dns, 0, tlsError, tlsFlags, socketError, epoch};
     }
@@ -713,7 +736,8 @@ bool LaterReadingStore::sync(const SyncProgress& progress, std::string& error, s
   if (indexFetch.failure != FetchFailure::None) {
     log.event("http", "index failed: " + fetchFailureText(indexFetch));
     std::string failure = "索引下载失败：" + fetchFailureText(indexFetch);
-    if (indexFetch.failure == FetchFailure::Tls || indexFetch.failure == FetchFailure::Transfer) {
+    if (indexFetch.failure == FetchFailure::Tls || indexFetch.failure == FetchFailure::Memory ||
+        indexFetch.failure == FetchFailure::Transfer) {
       char diagnostic[144];
       snprintf(diagnostic, sizeof(diagnostic), "连接诊断：TLS=%d 标志=0x%x Socket=%d 设备时间=%lld",
                indexFetch.tlsError, indexFetch.tlsFlags, indexFetch.socketError,

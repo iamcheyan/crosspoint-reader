@@ -49,6 +49,7 @@ class SdFirmwareUpdateActivity : public Activity {
 
   void launchPicker();
   void onPickerResult(const ActivityResult& result);
+  void beginValidation();
   bool validateFirmware();
   void promptConfirmation();
   void onConfirmationResult(const ActivityResult& result);

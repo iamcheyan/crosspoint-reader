@@ -1,6 +1,6 @@
 #include <Arduino.h>
-#include <RecentBooksStore.h>
 #include <HalStorage.h>
+#include <RecentBooksStore.h>
 
 #include <cassert>
 #include <cstdlib>
@@ -9,9 +9,9 @@
 #include <iostream>
 #include <string>
 
-#include "later/LaterReadingStore.h"
 #include "later/LaterReadingLocale.h"
 #include "later/LaterReadingProgress.h"
+#include "later/LaterReadingStore.h"
 #include "later/LaterReadingSyncLog.h"
 
 namespace {
@@ -72,8 +72,8 @@ int main(int argc, char** argv) {
   later::syncLogLine("wifi: connection failed");
   later::syncLogLine("wifi: connected");
   std::vector<later::LaterReadingStore::SyncStage> stages;
-  if (!store.sync([&](size_t, size_t, later::LaterReadingStore::SyncStage stage) { stages.push_back(stage); },
-                  error, &downloaded)) {
+  if (!store.sync([&](size_t, size_t, later::LaterReadingStore::SyncStage stage) { stages.push_back(stage); }, error,
+                  &downloaded)) {
     std::cerr << "initial sync: " << error << "\n";
     return 1;
   }
@@ -82,13 +82,16 @@ int main(int argc, char** argv) {
   assert((stages == std::vector<Stage>{Stage::IndexDownload, Stage::IndexValidation, Stage::ArticleDownload,
                                        Stage::ArticleDownload, Stage::CatalogValidation, Stage::Publication}));
   const auto initialLog = readSource(laterTestPath(later::kSyncLogPath));
-  assert(initialLog.starts_with("sync begin\nwifi: start\nwifi: connection failed\nwifi: connected\n"));
+  assert(initialLog.starts_with("sync started: "));
+  assert(initialLog.find("\nsync begin\nwifi: start\nwifi: connection failed\nwifi: connected\n") != std::string::npos);
   assert(initialLog.find("result=success") != std::string::npos);
   later::beginSyncLog();
   later::syncLogLine("wifi: cancelled");
   later::syncLogLine("result=cancelled phase=wifi");
-  assert(readSource(laterTestPath(later::kSyncLogPath)) ==
-         "sync begin\nwifi: start\nwifi: cancelled\nresult=cancelled phase=wifi\n");
+  const auto cancelledLog = readSource(laterTestPath(later::kSyncLogPath));
+  assert(cancelledLog.starts_with("sync started: "));
+  assert(cancelledLog.find("\nsync begin\nwifi: start\nwifi: cancelled\nresult=cancelled phase=wifi\n") !=
+         std::string::npos);
   later::beginSyncLog();
   std::filesystem::remove(laterTestPath(later::kSyncLogPath));
   std::filesystem::create_directory(laterTestPath(later::kSyncLogPath));
@@ -162,7 +165,8 @@ int main(int argc, char** argv) {
   assert(store.articles().size() == 2 && store.articles()[0].title == "Old title");
   assert(readSource(firstJson).find("Old title") != std::string::npos);
   const auto failedLog = readSource(laterTestPath("/later-reading-sync.log"));
-  assert(failedLog.find("result=failed") != std::string::npos && failedLog.find("total=2 pre_ui_visible=1") != std::string::npos);
+  assert(failedLog.find("result=failed") != std::string::npos &&
+         failedLog.find("total=2 pre_ui_visible=1") != std::string::npos);
   assert(failedLog.find("second") == std::string::npos && failedLog.find("https://") == std::string::npos);
 
   unsetenv("LATER_TEST_FAIL");
@@ -261,7 +265,8 @@ int main(int argc, char** argv) {
   setenv("FAIL_REPLACE", "state.json", 1);
   assert(!store.resetFiltersForSync());
   assert(store.filter() == later::Filter::All && store.selectedCategory() == "all" && store.isFavorite("sample"));
-  assert(later::filterArticleIndexes(store.articles(), store.favorites(), store.filter(), store.selectedCategory()).size() == 2);
+  assert(later::filterArticleIndexes(store.articles(), store.favorites(), store.filter(), store.selectedCategory())
+             .size() == 2);
   assert(!store.resetFiltersForSync());  // Still pending even though the live view is already All.
   assert(store.load(error));
   assert(store.filter() == later::Filter::All && store.selectedCategory() == "all");

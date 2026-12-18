@@ -2,6 +2,7 @@
 
 #include <BoardConfig.h>
 
+#include <ctime>
 #include <string>
 
 #if FREEINK_DEVICE_EEGO_A4
@@ -186,6 +187,11 @@ std::string getPanicInfo(bool full) {
     std::string info;
 
     info += "CrossPoint version: " CROSSPOINT_VERSION;
+    const std::time_t now = std::time(nullptr);
+    std::tm utc{};
+    char timestamp[32] = "time-unavailable";
+    if (now > 0 && gmtime_r(&now, &utc)) std::strftime(timestamp, sizeof(timestamp), "%Y-%m-%dT%H:%M:%SZ", &utc);
+    info += "\n\nCrash timestamp (UTC): " + std::string(timestamp);
     // A lockup or hardware watchdog resets without running any panic hook, so
     // the reason and stack come back empty; the reset cause is then the only
     // way to tell those apart from a true panic.

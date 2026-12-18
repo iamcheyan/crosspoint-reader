@@ -7,7 +7,15 @@ SOURCE = (ROOT / 'src/activities/later/LaterReadingActivity.cpp').read_text()
 
 
 def method(name):
-    return SOURCE.split('LaterReadingActivity::' + name + '(', 1)[1].split('\n}', 1)[0]
+    start = SOURCE.index('LaterReadingActivity::' + name + '(')
+    opening = SOURCE.index('{', start)
+    depth = 0
+    for index in range(opening, len(SOURCE)):
+        depth += SOURCE[index] == '{'
+        depth -= SOURCE[index] == '}'
+        if depth == 0:
+            return SOURCE[opening:index + 1]
+    raise AssertionError(f'unclosed method: {name}')
 
 
 class LaterReadingUi(unittest.TestCase):
@@ -30,8 +38,8 @@ class LaterReadingUi(unittest.TestCase):
         self.assertIn('empty.enabled = false', rows)
         self.assertIn('STR_LATER_EMPTY', rows)
         self.assertIn('STR_LATER_NO_MATCH', rows)
-        self.assertIn('tab_ == 1 && !categoryOpen_', rows)
         self.assertIn('UiText::CategoryAll', rows)
+        self.assertIn('tab_ == 1 && !categoryOpen_', rows)
         self.assertIn('row.label = article.title.c_str()', rows)
         self.assertNotIn('FOOTER_COUNT', SOURCE)
         self.assertIn('openArticle(index, gpio.deviceIsX3())', method('activateIndex'))
@@ -85,13 +93,21 @@ class LaterReadingUi(unittest.TestCase):
     def test_boot_home_and_top_navigation(self):
         main = (ROOT / 'src/main.cpp').read_text()
         self.assertEqual(main.count('activityManager.goToLaterReading({}, cleanInitialHome);'), 2)
+        self.assertIn('stepTab(-1)', method('handleCustomInput'))
+        self.assertIn('stepTab(1)', method('handleCustomInput'))
+        self.assertIn('if (!gpio.deviceIsX3())\n      finish();', method('handleButtons'))
+        self.assertIn('if (popup_.handleInput', method('handleCustomInput'))
         self.assertIn('int tabCount() const override { return 5; }',
                       (ROOT / 'src/activities/later/LaterReadingActivity.h').read_text())
         self.assertIn('onGoHome();', method('onTabAction'))
         self.assertIn('stepTab(1)', method('handleButtons'))
         self.assertNotIn('onTabAction((tab_ + direction', method('stepTab'))
         self.assertIn('if (ringPos() == 0 && tab_ == 3)', method('handleButtons'))
-        self.assertIn('onGoHome();', method('handleButtons'))
+        self.assertIn('onGoHome();', method('onTabAction'))
+        self.assertIn('else if (!gpio.deviceIsX3())\n      finish();', method('handleButtons'))
+        self.assertNotIn('if (gpio.deviceIsX3())\n        onGoHome();', method('handleButtons'))
+        self.assertIn('for (const auto* label : {tr(STR_BROWSE_FILES), tr(STR_LIBRARY), tr(STR_SETTINGS_TITLE)})',
+                      method('rebuildRows'))
         self.assertIn('Category', method('tabLabel'))
         self.assertNotIn('Cats', method('tabLabel'))
         self.assertIn('bitmapFromIcon(favoriteAscending_ ? icon_later_star_up_24 : icon_later_star_down_24)', SOURCE)
@@ -102,7 +118,48 @@ class LaterReadingUi(unittest.TestCase):
         self.assertIn('consumeCleanInitialRefresh() ? HalDisplay::HALF_REFRESH', list_base)
         self.assertIn('fui::Insets{static_cast<int16_t>(metrics.topPadding), 0,', SOURCE)
 
+    def test_side_button_long_press_actions_are_configurable(self):
+        settings = (ROOT / 'src/SettingsList.cpp').read_text()
+        config = (ROOT / 'src/CrossPointSettings.h').read_text()
+        activity = method('handleCustomInput')
+        self.assertIn('laterReadingLeftLongPressAction', settings)
+        self.assertIn('laterReadingRightLongPressAction', settings)
+        self.assertIn('STR_LATER_LEFT_LONG_PRESS', settings)
+        self.assertIn('STR_LATER_RIGHT_LONG_PRESS', settings)
+        self.assertIn('laterReadingLeftLongPressAction', config)
+        self.assertIn('laterReadingRightLongPressAction', config)
+        self.assertIn('wasLongPressed(Button::Up', activity)
+        self.assertIn('wasLongPressed(Button::Down', activity)
+        self.assertIn('wasPressed(Button::Up)', activity)
+        self.assertIn('wasPressed(Button::Down)', activity)
+        self.assertIn('wasReleased(Button::Up)', activity)
+        self.assertIn('wasReleased(Button::Down)', activity)
+        self.assertNotIn('wasLongPressed(Button::Left', activity)
+        self.assertNotIn('wasLongPressed(Button::Right', activity)
+        self.assertIn('X3_LR_LONG_PRESS_FAVORITES', config)
+        self.assertIn('X3_LR_LONG_PRESS_SYNC', config)
+        actions = method('runLongPressAction')
+        self.assertIn('onTabAction(2)', actions)
+        self.assertIn('case CrossPointSettings::X3_LR_LONG_PRESS_SYNC:', actions)
+        self.assertIn('if (tab_ != 3) onTabAction(3);', actions)
+        self.assertIn('showSyncConfirmation()', actions)
+        self.assertIn('onTabAction(4)', actions)
+        self.assertIn('moveRingTo(1)', actions)
+
     def test_sync_stays_confirmed(self):
+        store_source = (ROOT / 'src/later/LaterReadingStore.cpp').read_text()
+        self.assertIn('MBEDTLS_SSL_ALLOC_FAILED_VALUE = 0x7F00', store_source)
+        self.assertIn('isTlsAllocationFailure(tlsError)', store_source)
+        self.assertIn('return "TLS 握手内存不足";', store_source)
+        self.assertIn('config->buffer_size = 1024;', store_source)
+        self.assertIn('config->buffer_size_tx = 512;', store_source)
+        self.assertIn('HTTP_TLS_DYN_BUF_RX_STATIC', store_source)
+        sync_log = (ROOT / 'src/later/LaterReadingSyncLog.h').read_text()
+        self.assertIn('sync started: %s', sync_log)
+        self.assertIn('%Y-%m-%dT%H:%M:%SZ', sync_log)
+        crash_source = (ROOT / 'lib/hal/HalSystem.cpp').read_text()
+        self.assertIn('Crash timestamp (UTC): ', crash_source)
+        self.assertIn('%Y-%m-%dT%H:%M:%SZ', crash_source)
         sync = method('runSync')
         for stage in ('IndexDownload', 'IndexValidation', 'ArticleDownload', 'CatalogValidation', 'Publication'):
             self.assertIn('SyncStage::' + stage, sync)

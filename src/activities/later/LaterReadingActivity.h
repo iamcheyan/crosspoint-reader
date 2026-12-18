@@ -42,6 +42,7 @@ class LaterReadingActivity final : public UiTabListActivity {
 
  private:
   void openArticle(int index, bool openBody);
+  void runLongPressAction(uint8_t action);
   void rebuildRows();
   void showSettings();
   void showCategories();

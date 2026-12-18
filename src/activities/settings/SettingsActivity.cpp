@@ -89,6 +89,10 @@ bool belongsToControlsGroup(const SettingInfo& setting, ControlsGroup group) {
              field == &CrossPointSettings::backShortToFileBrowser;
     case ControlsGroup::Side:
       return shared || field == &CrossPointSettings::sideButtonLayout ||
+#if FREEINK_DEVICE_X3
+             field == &CrossPointSettings::laterReadingLeftLongPressAction ||
+             field == &CrossPointSettings::laterReadingRightLongPressAction ||
+#endif
              field == &CrossPointSettings::sideButtonFollowOrientation;
     case ControlsGroup::Touch:
       return field == &CrossPointSettings::touchReaderControls || field == &CrossPointSettings::pageTurnGesture ||

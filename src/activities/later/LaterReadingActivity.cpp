@@ -194,9 +194,9 @@ bool LaterReadingActivity::handleButtons() {
       moveRingTo(categorySelection_ + 1);
     } else if (ringPos() != 0)
       moveRingTo(0);
-    else if (gpio.deviceIsX3() && tab_ != 0)
+    if (gpio.deviceIsX3() && tab_ != 0)
       onTabAction(0);
-    else
+    else if (!gpio.deviceIsX3())
       finish();
     return true;
   }
@@ -250,7 +250,7 @@ void LaterReadingActivity::rebuildRows() {
   rows_.clear();
   subtitles_.clear();
   if (tab_ == 4 && gpio.deviceIsX3()) {
-    for (const auto* label : {tr(STR_BROWSE_FILES), tr(STR_LIBRARY), tr(STR_SETTINGS_TITLE), tr(STR_HOME)}) {
+    for (const auto* label : {tr(STR_BROWSE_FILES), tr(STR_LIBRARY), tr(STR_SETTINGS_TITLE)}) {
       rows_.emplace_back().label = label;
     }
     return;
@@ -320,9 +320,6 @@ void LaterReadingActivity::activateIndex(const int index) {
         break;
       case 2:
         activityManager.goToSettings();
-        break;
-      case 3:
-        onGoHome();
         break;
     }
     return;
@@ -395,10 +392,11 @@ void LaterReadingActivity::drawFooter() {
 }
 
 bool LaterReadingActivity::handleCustomInput() {
+  using Button = MappedInputManager::Button;
   if (syncResultVisible_ && gpio.deviceIsX3() && !busy_) {
-    using Button = MappedInputManager::Button;
     if (mappedInput.wasReleased(Button::Back) || mappedInput.wasReleased(Button::Confirm) ||
-        mappedInput.wasReleased(Button::NavNext) || mappedInput.wasReleased(Button::NavPrevious)) {
+        mappedInput.wasReleased(Button::NavNext) || mappedInput.wasReleased(Button::NavPrevious) ||
+        mappedInput.wasReleased(Button::Up) || mappedInput.wasReleased(Button::Down)) {
       RenderLock lock(*this);
       syncResultVisible_ = false;
       syncDetail_.clear();
@@ -407,9 +405,49 @@ bool LaterReadingActivity::handleCustomInput() {
     }
     return true;
   }
-  return popup_.handleInput(mappedInput, [this] { requestUpdate(); });
+  if (popup_.handleInput(mappedInput, [this] { requestUpdate(); })) return true;
+  if (gpio.deviceIsX3() && !busy_) {
+    if (mappedInput.wasLongPressed(Button::Up, ACTION_HOLD_MS)) {
+      runLongPressAction(SETTINGS.laterReadingLeftLongPressAction);
+      return true;
+    }
+    if (mappedInput.wasLongPressed(Button::Down, ACTION_HOLD_MS)) {
+      runLongPressAction(SETTINGS.laterReadingRightLongPressAction);
+      return true;
+    }
+    if (mappedInput.wasPressed(Button::Up) || mappedInput.isPressed(Button::Up) ||
+        mappedInput.wasPressed(Button::Down) || mappedInput.isPressed(Button::Down))
+      return true;
+    if (mappedInput.wasReleased(Button::Up)) {
+      stepTab(-1);
+      return true;
+    }
+    if (mappedInput.wasReleased(Button::Down)) {
+      stepTab(1);
+      return true;
+    }
+  }
+  return false;
 }
 
+void LaterReadingActivity::runLongPressAction(const uint8_t action) {
+  switch (action) {
+    case CrossPointSettings::X3_LR_LONG_PRESS_FAVORITES:
+      onTabAction(2);
+      break;
+    case CrossPointSettings::X3_LR_LONG_PRESS_SYNC:
+      if (tab_ != 3) onTabAction(3);
+      showSyncConfirmation();
+      break;
+    case CrossPointSettings::X3_LR_LONG_PRESS_MENU:
+      onTabAction(4);
+      moveRingTo(1);
+      break;
+    case CrossPointSettings::X3_LR_LONG_PRESS_DISABLED:
+    default:
+      break;
+  }
+}
 void LaterReadingActivity::showSettings() {
   using later::UiText;
   const auto ruby = LATER_READING.rubyEnabled() ? UiText::ShowingRuby : UiText::HiddenRuby;

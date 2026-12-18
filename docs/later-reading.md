@@ -52,12 +52,17 @@ verified by the firmware HTTP client.
 
 Later Reading opens the local catalog without Wi-Fi and is the default X3 home
 screen (a wake from an open book still resumes the reader). Its header title is
-omitted to give the list more room. On X3,
-use Up/Down to move between the tab bar and rows. Confirm on a row opens it.
-Back returns from a category to its category row or from a list to the tab bar.
-Hold a direction to change tabs. The menu tab offers files, library, settings
-and the previous Home screen. On X3, moving past the last row of a page shows
-the next page from the first row. The final page keeps the same row heights.
+omitted to give the list more room. On X3, press the physical left/right side
+screen left/right side buttons to cycle through the five top tabs. On the X3's
+physical left-side key, short press moves left; the physical right-side key
+moves right, with wraparound. Holding either key instead runs its configurable
+action (Settings → Controls → Side buttons): left defaults to Favorites, right
+defaults to the Sync confirmation. Bottom buttons retain their previous list
+navigation. A side-key short press is handled on release, so a long press never
+switches tabs first. Up/Down move within the list; Confirm opens a row. Back
+on a list returns to the tab band. Back again from the Recent tab stays on Later
+Reading, which is the X3 home screen. Moving past the last row of a page shows
+the next page from the first row; the final page keeps the same row heights.
 The bottom bar shows the current count (not unread count), page and battery.
 No time or source date is shown. A short list leaves unused slots empty.
 
@@ -68,9 +73,12 @@ No time or source date is shown. A short list leaves unused slots empty.
 
 Confirm on Recent, Categories, or Favorites advances to the next tab. On the
 Sync tab, Confirm opens the sync prompt; hold Confirm to focus the menu tab.
-Use Down and Confirm to open a menu item. Back on the tab band returns to
-Recent. On touch devices, the menu icon still opens the previous Home screen.
-Hold Confirm for one second on Recent or Favorites to reverse the order. The
+Use Down and Confirm to open a menu item. The X3 menu provides files, library,
+and settings; it does not navigate away to the previous Home screen. On touch
+devices, the menu icon still opens the previous Home screen.
+The left/right hold settings allow Do nothing, Favorites, Sync confirmation,
+or Menu independently. Opening Sync confirmation does not start Wi-Fi until
+Yes is selected.
 Recent indicator and compact star-arrow icon show the direction. Select the translation language in the reader menu
 or More panel.
 

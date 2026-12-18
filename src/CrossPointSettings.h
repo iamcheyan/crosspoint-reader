@@ -82,6 +82,14 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // Front button layout options (legacy)
   // Default: Back, Confirm, Left, Right
   // Swapped: Left, Right, Back, Confirm
+  enum X3_READING_LONG_PRESS_ACTION {
+    X3_LR_LONG_PRESS_DISABLED = 0,
+    X3_LR_LONG_PRESS_FAVORITES = 1,
+    X3_LR_LONG_PRESS_SYNC = 2,
+    X3_LR_LONG_PRESS_MENU = 3,
+    X3_LR_LONG_PRESS_ACTION_COUNT
+  };
+
   enum FRONT_BUTTON_LAYOUT {
     BACK_CONFIRM_LEFT_RIGHT = 0,
     LEFT_RIGHT_BACK_CONFIRM = 1,
@@ -321,6 +329,10 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t sideButtonLayout = PREV_NEXT;
   uint8_t frontButtonFollowOrientation = 0;
   uint8_t sideButtonFollowOrientation = 0;
+#if FREEINK_DEVICE_X3
+  uint8_t laterReadingLeftLongPressAction = X3_LR_LONG_PRESS_FAVORITES;
+  uint8_t laterReadingRightLongPressAction = X3_LR_LONG_PRESS_SYNC;
+#endif
   // Front button remap (logical -> hardware)
   // Used by MappedInputManager to translate logical buttons into physical front buttons.
   uint8_t frontButtonBack = FRONT_HW_BACK;
