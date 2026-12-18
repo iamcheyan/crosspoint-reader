@@ -155,6 +155,7 @@ class WifiSelectionActivity final : public Activity, private UiAppHost {
   void setConnectionObserver(void (*observer)(bool)) { connectionObserver = observer; }
   explicit WifiSelectionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool autoConnect = true,
                                  bool automaticCjkFontDownload = true);
+  bool redactSleepFrame() const override { return true; }
   void onEnter() override;
   void onExit() override;
   void loop() override;

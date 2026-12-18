@@ -44,6 +44,7 @@ class PluginCatalogActivity final : public CatalogActivity {
   explicit PluginCatalogActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool rootMode = false);
   ~PluginCatalogActivity() override;
 
+  bool redactSleepFrame() const override { return true; }
   void onEnter() override;
   void onExit() override;
 

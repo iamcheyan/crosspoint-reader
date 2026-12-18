@@ -59,6 +59,7 @@
 #include "activities/settings/TextSettingsActivity.h"
 #include "clippings/ClippingText.h"
 #include "clippings/ClippingsManager.h"
+#include "components/ReadingBar.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "later/LaterReadingEpub.h"
@@ -1918,8 +1919,10 @@ void EpubReaderActivity::renderBook() {
 
   const uint8_t statusBarHeight = UITheme::getReaderStatusBarHeight();
 
-  if (automaticPageTurnActive &&
-      (statusBarHeight == 0 || statusBarHeight == UITheme::getInstance().getProgressBarHeight())) {
+  if (gpio.deviceIsX3() && !later::parseArticlePath(epub->getPath()).id.empty()) {
+    orientedMarginBottom += SETTINGS.screenMargin + readingBar::height(renderer);
+  } else if (automaticPageTurnActive &&
+             (statusBarHeight == 0 || statusBarHeight == UITheme::getInstance().getProgressBarHeight())) {
     orientedMarginBottom +=
         SETTINGS.screenMargin + statusBarHeight + UITheme::getInstance().getMetrics().statusBarVerticalMargin;
   } else {
@@ -2379,7 +2382,9 @@ void EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int or
   const bool manualRefreshPending = forcedRefreshPending;
   forcedRefreshPending = false;
   const bool cleanImageBasePending = manualRefreshPending || pagesUntilFullRefresh <= 1;
-  const bool needsTextGrayscale = SETTINGS.textAntiAliasing;
+  // X3 retains only the monochrome base across power-off. Keep article glyphs identical on both frames.
+  const bool focusedArticle = gpio.deviceIsX3() && !later::parseArticlePath(epub->getPath()).id.empty();
+  const bool needsTextGrayscale = SETTINGS.textAntiAliasing && !focusedArticle;
   const bool needsAnyGrayscale = needsTextGrayscale || pageHasImages;
   const bool absoluteImageGrayscale =
       pageHasImages && !gpio.deviceIsX3() &&
@@ -2780,6 +2785,23 @@ bool EpubReaderActivity::drawClippingHighlights(const Page& page, const int font
 void EpubReaderActivity::renderStatusBar() const {
   const int currentPage = section ? section->currentPage + 1 : 1;
   const float pageCount = section ? section->estimatedTotalPages() : 1;
+  if (gpio.deviceIsX3() && epub) {
+    const auto article = later::parseArticlePath(epub->getPath());
+    if (!article.id.empty()) {
+      using later::UiText;
+      const auto view = article.progressKey.substr(article.id.size());
+      const auto mode = view.starts_with("-translation")  ? UiText::Translation
+                        : view.starts_with("-vocabulary") ? UiText::Vocabulary
+                        : view.starts_with("-grammar")    ? UiText::Grammar
+                                                          : UiText::Body;
+      char label[96];
+      const bool ruby = epub->getPath().ends_with("-body-ruby.epub");
+      snprintf(label, sizeof(label), "%s%s%s", later::uiText(mode), ruby ? " · " : "",
+               ruby ? later::uiText(UiText::Ruby) : "");
+      readingBar::draw(renderer, label, currentPage, std::max(currentPage, static_cast<int>(pageCount)));
+      return;
+    }
+  }
   const float sectionChapterProg = (pageCount > 0) ? (static_cast<float>(currentPage) / pageCount) : 0;
   const float bookProgress = epub ? (epub->calculateProgress(currentSpineIndex, sectionChapterProg) * 100) : 0;
 

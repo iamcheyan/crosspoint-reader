@@ -8,8 +8,11 @@ class HalFile;
 
 class SleepActivity final : public Activity {
  public:
-  explicit SleepActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool retainFrame)
-      : Activity("Sleep", renderer, mappedInput), retainFrame(retainFrame) {}
+  explicit SleepActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool retainFrame, bool redact = false)
+      : Activity("Sleep", renderer, mappedInput),
+        retainFrame(retainFrame),
+        redact(redact),
+        retainedOrientation(renderer.getOrientation()) {}
   void onEnter() override;
 
  private:
@@ -26,6 +29,8 @@ class SleepActivity final : public Activity {
   void renderBlankSleepScreen() const;
 
   const bool retainFrame;
+  const bool redact;
+  const GfxRenderer::Orientation retainedOrientation;
   // Cover + Transparent: the cover under the overlay, and the same cover while its gray planes are redrawn.
   mutable const Bitmap* overlayCover = nullptr;
   mutable const Bitmap* overlayGrayCover = nullptr;

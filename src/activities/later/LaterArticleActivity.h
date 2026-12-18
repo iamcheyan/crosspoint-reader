@@ -10,12 +10,13 @@
 class LaterArticleActivity final : public UiListActivity {
  public:
   LaterArticleActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, later::ArticleSummary article,
-                       std::string jsonPath);
+                       std::string jsonPath, bool openBody);
   void onEnter() override;
 
  protected:
   int listCount() const override;
   const char* headerTitle() const override;
+  void drawFooter() override;
   void buildScreen(UiScreen& screen) override;
   void activateIndex(int index) override;
   void onBackButton() override;
@@ -31,6 +32,7 @@ class LaterArticleActivity final : public UiListActivity {
   void openPreparedView(const std::string& path);
   void toggleFavorite();
 
+  const bool openBody_;
   later::ArticleSummary article_;
   std::string jsonPath_;
   std::string message_;

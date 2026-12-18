@@ -2,8 +2,8 @@
 
 Later Reading syncs the public JSON lessons from `iamcheyan/japanese-daily-reading`
 onto the SD card and reads them through the existing EPUB reader. It is the
-normal X3 startup screen; use the top menu icon to open the existing Home menu
-for files, library, settings, and other features.
+normal X3 startup screen. The [focused reading design](x3-focused-reading.md)
+describes the page grid, navigation, status bar and power states.
 
 ## Configuration
 
@@ -55,8 +55,11 @@ screen (a wake from an open book still resumes the reader). Its header title is
 omitted to give the list more room. On X3,
 use Up/Down to move between the tab bar and rows. Confirm on a row opens it.
 Back returns from a category to its category row or from a list to the tab bar.
-Hold a direction to change tabs. The top menu icon opens the existing Home menu,
-where files, library, settings, and other functions remain available.
+Hold a direction to change tabs. The menu tab offers files, library, settings
+and the previous Home screen. On X3, moving past the last row of a page shows
+the next page from the first row. The final page keeps the same row heights.
+The bottom bar shows the current count (not unread count), page and battery.
+No time or source date is shown. A short list leaves unused slots empty.
 
 - Recent: up to ten articles by source date. When returning from an older article, its row can replace the tenth entry for navigation.
 - Categories: the first row shows all articles. Other rows open individual categories.
@@ -64,13 +67,16 @@ where files, library, settings, and other functions remain available.
 - Sync: the refresh tab icon has no text label. Switching tabs never starts Wi-Fi. Confirm on Sync opens a prompt with No selected. Only Yes starts Wi-Fi.
 
 Confirm on Recent, Categories, or Favorites advances to the next tab. On the
-Sync tab, Confirm opens the sync prompt; hold Confirm there to open Home. On
-touch devices, tap the menu icon directly.
+Sync tab, Confirm opens the sync prompt; hold Confirm to focus the menu tab.
+Use Down and Confirm to open a menu item. Back on the tab band returns to
+Recent. On touch devices, the menu icon still opens the previous Home screen.
 Hold Confirm for one second on Recent or Favorites to reverse the order. The
 Recent indicator and compact star-arrow icon show the direction. Select the translation language in the reader menu
 or More panel.
 
-Opening an article shows body, translation, vocabulary, and grammar as separate
+On X3, opening an article goes directly to its body. Back from that reader
+opens the article controls for translation, vocabulary, grammar and favorites;
+Back again returns to the list. The article views use separate
 on-demand EPUBs. The body EPUB omits `<rt>` furigana while the toggle is off;
 turning it on generates/opens a separate body EPUB with `<rt>`. Translations,
 vocabulary, and grammar are not embedded in the body EPUB. In the reader menu,
@@ -83,6 +89,19 @@ individual omissions. If no translation is available, the reader stays in
 the body and reports the selected language is unavailable, even when an old translation cache exists.
 Translation EPUBs and their reading positions are separate per language. Missing sentence
 translations are marked; they do not silently fall back to English.
+
+## Power and display on X3
+
+Fresh X3 defaults use a five-minute inactivity timeout and short Power to turn
+off. Existing saved timeouts and button mappings still apply. Off means ESP32
+deep sleep. The last screen stays visible with a black strip and battery snapshot.
+Keyboard, Wi-Fi selection, transfer server, plugin catalog and KOReader sign-in
+screens are cleared first.
+The list remembers the tab, sort and row in RTC memory for a deep-sleep wake,
+not across a complete power loss. Normal reader progress still uses the SD card.
+X3 article text uses monochrome rendering because a retained one-bit frame
+cannot reproduce the gray edges of anti-aliased text. Ordinary books keep the
+configured rendering. A matching image does not imply a hardware partial refresh.
 
 ## Verification limits
 

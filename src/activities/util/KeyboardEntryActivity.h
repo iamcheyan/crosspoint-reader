@@ -27,6 +27,7 @@ class KeyboardEntryActivity : public Activity {
         maxLength(maxLength),
         inputType(inputType) {}
 
+  bool redactSleepFrame() const override { return true; }
   void onEnter() override;
   void onExit() override;
   void loop() override;

@@ -302,7 +302,11 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   int8_t getCharacterSpacing() const { return static_cast<int8_t>(characterSpacing - CHARACTER_SPACING_OFFSET); }
   uint8_t textAntiAliasing = 1;
   // Short power button click behaviour
+#if FREEINK_DEVICE_X3
+  uint8_t shortPwrBtn = SLEEP;
+#else
   uint8_t shortPwrBtn = IGNORE;
+#endif
   // Power double click (see hasPowerDoubleClick()); Ignore disables the
   // single-click delay.
   uint8_t doublePwrBtn = defaultDoublePwrBtn();
@@ -331,8 +335,12 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t fontPointSize = DEFAULT_FONT_POINT_SIZE;
   uint8_t lineSpacing = LINE_SPACING_120;
   uint8_t paragraphAlignment = JUSTIFIED;
-  // Auto-sleep timeout setting (default 10 minutes). Legacy sleepTimeout enum values are migration-only.
+  // Existing user-selected timeouts are loaded from the settings file.
+#if FREEINK_DEVICE_X3
+  uint8_t sleepTimeoutMinutes = 5;
+#else
   uint8_t sleepTimeoutMinutes = 10;
+#endif
   // E-ink refresh frequency (default 15 pages)
   uint8_t refreshFrequency = REFRESH_15;
   uint8_t hyphenationEnabled = 0;

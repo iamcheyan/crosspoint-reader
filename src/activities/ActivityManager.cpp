@@ -372,7 +372,9 @@ void ActivityManager::goToReader(std::string path, const bool allowFastInitialRe
 }
 
 void ActivityManager::goToSleep(bool retainFrame) {
-  replaceActivity(std::make_unique<SleepActivity>(renderer, mappedInput, retainFrame));
+  // Never persist credentials or a setup QR code in the retained frame.
+  const bool redact = currentActivity && currentActivity->redactSleepFrame();
+  replaceActivity(std::make_unique<SleepActivity>(renderer, mappedInput, retainFrame, redact));
   if (pendingAction == PendingAction::Replace) pendingAction = PendingAction::ReplaceForSleep;
   loop();  // Important: sleep screen must be rendered immediately, the caller will go to sleep right after this returns
 }

@@ -13,6 +13,8 @@ def method(name):
 class LaterReadingUi(unittest.TestCase):
     def test_local_entry_and_confirmed_sync_only(self):
         self.assertIn('LATER_READING.load(', method('onEnter'))
+        self.assertIn('loadSucceeded = LATER_READING.load(error)', method('onEnter'))
+        self.assertIn('&& loadSucceeded)', method('onEnter'))
         for name in ('onEnter', 'activateIndex', 'rebuildRows', 'showSettings', 'showCategories'):
             self.assertNotRegex(method(name), r'WiFi|startSync|runSync|\.sync\(')
         self.assertEqual(SOURCE.count('startSync('), 2)
@@ -32,7 +34,10 @@ class LaterReadingUi(unittest.TestCase):
         self.assertIn('UiText::CategoryAll', rows)
         self.assertIn('row.label = article.title.c_str()', rows)
         self.assertNotIn('FOOTER_COUNT', SOURCE)
-        activate = method('activateIndex')
+        self.assertIn('openArticle(index, gpio.deviceIsX3())', method('activateIndex'))
+        self.assertIn('openArticle(ringPos() - 1, false)', method('onEnter'))
+        self.assertIn('listResume.recentId', method('prepareForSleep'))
+        activate = method('openArticle')
         self.assertIn('>= visibleArticles_.size()', activate)
         self.assertIn('visibleArticles_[index]', activate)
         self.assertIn('makeUniqueNoThrow<LaterArticleActivity>', activate)
@@ -68,6 +73,9 @@ class LaterReadingUi(unittest.TestCase):
         detail = (ROOT / 'src/activities/later/LaterArticleActivity.cpp').read_text()
         prepared = detail.split('LaterArticleActivity::openPreparedView(', 1)[1].split('\n}', 1)[0]
         self.assertIn('openPreparedView(std::get<FilePathResult>(result.data).path)', prepared)
+        self.assertIn('Unable to allocate reader for article view', prepared)
+        self.assertIn('message_ = later::uiText(later::UiText::EpubFailed)', prepared)
+        self.assertIn('requestUpdate()', prepared)
         self.assertNotIn('buildArticleEpub', prepared)
         self.assertNotIn('openView(', prepared)
         direct = detail.split('LaterArticleActivity::openView(', 1)[1].split('\n}', 1)[0]

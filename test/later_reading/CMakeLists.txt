@@ -1,5 +1,6 @@
 add_executable(LaterReadingCoreTest
   LaterReadingCoreTest.cpp
+  ReadingGridCheck.cpp
   ${REPO_ROOT}/src/later/LaterReadingCore.cpp
 )
 target_include_directories(LaterReadingCoreTest PRIVATE

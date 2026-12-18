@@ -71,6 +71,7 @@ class CrossPointWebServerActivity final : public Activity {
   explicit CrossPointWebServerActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
                                        bool startInJoinNetwork = false)
       : Activity("CrossPointWebServer", renderer, mappedInput), startInJoinNetwork(startInJoinNetwork) {}
+  bool redactSleepFrame() const override { return true; }
   void onEnter() override;
   void onExit() override;
   void loop() override;

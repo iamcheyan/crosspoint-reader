@@ -16,6 +16,7 @@ class KOReaderAuthActivity final : public Activity {
   explicit KOReaderAuthActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, Mode mode = Mode::AUTHENTICATE)
       : Activity("KOReaderAuth", renderer, mappedInput), mode(mode) {}
 
+  bool redactSleepFrame() const override { return true; }
   void onEnter() override;
   void onExit() override;
   void loop() override;

@@ -91,14 +91,15 @@ If the frontlight doesn't come back on after the device wakes from sleep, check 
 
 ### Power On / Off
 
-To turn the device on or off, **press and hold the Power button for approximately half a second**.
-In the **[Controls Settings](#363-controls)** you can configure the power button to turn the device off with a short press instead of a long one.
+On a fresh X3 installation, a short press of Power turns the reader off. Existing
+[Controls Settings](#363-controls) are kept. If short press is set to Ignore,
+hold Power for approximately half a second instead.
 
 To reboot the device (for example after a firmware update or if it's frozen), press and release the Reset button, and then quickly press and hold the Power button for a few seconds.
 
 ### First Launch
 
-Upon turning the device on for the first time, you will be placed on the **[Home](#31-home-screen)** screen.
+On X3, first launch opens [Later Reading](docs/later-reading.md). Use the menu tab to reach files, the library, settings or the previous [Home](#31-home-screen) screen.
 
 > [!NOTE]
 > On subsequent restarts, the firmware will automatically reopen the last book you were reading.
@@ -210,7 +211,7 @@ Books cannot be removed from your device through Calibre. Use the web interface 
 
 ### 3.6 Settings
 
-Settings are grouped into **System**, **Display**, **Reader**, **Controls**, **Library**, and **Connectivity**. System contains language, keyboard layouts, hidden-file visibility, file-extension visibility, Clock (where available), firmware updates, and About. Library contains Use Book Metadata, Hide New Files in Recent, Clear Read Books from Recent List, Move Finished Books to Read Folder, and Refresh Library. Time to Auto-Sleep is under Display; Clear Reading Cache is under Reader. Connectivity contains Wi-Fi, Bluetooth Page Turner, CrossPoint Sync, OPDS, and the Plugins toggle. The options below describe these settings.
+Settings are grouped into **System**, **Display**, **Reader**, **Controls**, **Library**, and **Connectivity**. System contains language, keyboard layouts, hidden-file visibility, file-extension visibility, Clock (where available), firmware updates, and About. Library contains Use Book Metadata, Hide New Files in Recent, Clear Read Books from Recent List, Move Finished Books to Read Folder, and Refresh Library. Auto power off is under Display; Clear Reading Cache is under Reader. Connectivity contains Wi-Fi, Bluetooth Page Turner, CrossPoint Sync, OPDS, and the Plugins toggle. The options below describe these settings.
 
 #### 3.6.1 Display
 
@@ -236,7 +237,7 @@ Settings are grouped into **System**, **Display**, **Reader**, **Controls**, **L
   - "Contrast" - The image will be displayed as a black & white image without grayscale conversion
   - "Inverted" - The image will be inverted as in white & black and will be displayed without grayscale conversion
 
-- **Quick Resume on Auto-Sleep**: Whether to enable the "Quick Resume" sleep screen when the device goes to sleep due to inactivity (Display > Time to Auto-Sleep). This is useful for quickly resuming reading without waiting for the device to fully wake up and load the book. This overwrites the Sleep Screen Cover Mode when enabled.
+- **Quick Resume on Auto-Sleep**: Whether to enable the "Quick Resume" sleep screen when the device goes to sleep due to inactivity (Display > Auto power off). This is useful for quickly resuming reading without waiting for the device to fully wake up and load the book. This overwrites the Sleep Screen Cover Mode when enabled.
 
 - **Status Bar**: Configure the status bar displayed while reading:
   
@@ -347,8 +348,8 @@ Side buttons, and Taps and gestures where supported by the device. See the
 
 - **Short click**: Controls the effect of a short click of the power button:
   
-  - "Ignore" (default) - Require a long press to turn off the device
-  - "Sleep" - A short press puts the device into sleep mode
+  - "Ignore" - Require a long press to turn off the device
+  - "Sleep" (X3 default) - A short press keeps the page and marks the bottom bar as powered off
   - "Page Turn" - A short press in reading mode turns to the next page; a long press turns the device off
   - "Links and Footnotes" - A short press in reading mode opens link selection. If the page has only one link, it opens directly. After following a link, a short press returns to the previous location.
   - "Refresh" - A short press triggers a manual full-screen refresh, useful for clearing ghosting
@@ -357,7 +358,7 @@ Side buttons, and Taps and gestures where supported by the device. See the
 
 **About** shows hardware and firmware information. On EEGO Reader A4, it also shows the factory UID, matching the stock firmware. If the UID cannot be read, its value shows **Error.**
 
-- **Time to Auto-Sleep** (**Settings → Display**): Set the duration of inactivity before the device automatically goes to sleep; options are 1, 3, 5, 10 (default), 15 or 30 minutes.
+- **Auto power off** (**Settings → Display**): Set the inactivity timeout. The default is 5 minutes for new X3 installations and 10 minutes for other build profiles. A saved timeout takes priority.
 
 - **Wi-Fi Networks**: Connect to Wi-Fi networks for file transfers and firmware updates. Place a private `.env` file in the SD card root with up to eight numbered pairs such as `WIFI_SSID_1=your-network` and `WIFI_PASSWORD_1=your-password`. Select a network to try its matching configured password; on failure or timeout, the password keyboard opens. Other well-formed environment variables are ignored. File entries are not imported into saved credentials or rewritten. Existing saved-network auto-connect remains unchanged, but file entries do not trigger automatic connection on entry. When `.env` is absent, the old `wifi.env` filename and unnumbered single-pair format are still supported. See the [environment guide](docs/environment.md) and [example](docs/env.example) for limits and error handling. These files contain plaintext passwords; keep them private.
 

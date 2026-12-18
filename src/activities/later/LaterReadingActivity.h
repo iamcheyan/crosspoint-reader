@@ -12,6 +12,7 @@ class LaterReadingActivity final : public UiTabListActivity {
   LaterReadingActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool cleanInitialRefresh = false);
   void resumeAt(std::string_view id) { resumeArticleId_ = id; }
   void onEnter() override;
+  void prepareForSleep() override;
   void onExit() override;
   void render(RenderLock&& lock) override;
   bool preventAutoSleep() override { return busy_; }
@@ -27,7 +28,7 @@ class LaterReadingActivity final : public UiTabListActivity {
   bool handleButtons() override;
   int listCount() const override;
   int initialSelection() const override {
-    if (resumeArticleId_.empty()) return 0;
+    if (resumeArticleId_.empty()) return restoredSelection_;
     for (size_t row = 0; row < visibleArticles_.size(); ++row) {
       if (LATER_READING.articles()[visibleArticles_[row]].id == resumeArticleId_) return static_cast<int>(row) + 1;
     }
@@ -40,6 +41,7 @@ class LaterReadingActivity final : public UiTabListActivity {
   void drawFooter() override;
 
  private:
+  void openArticle(int index, bool openBody);
   void rebuildRows();
   void showSettings();
   void showCategories();
@@ -49,6 +51,8 @@ class LaterReadingActivity final : public UiTabListActivity {
   void runSync();
   void shutdownWifi();
 
+  void buildReadingGrid(UiScreen& screen);
+  int restoredSelection_ = 0;
   int categorySelection_ = 0;
   int tab_ = 0;
   bool categoryOpen_ = false;

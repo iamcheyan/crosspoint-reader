@@ -1,16 +1,18 @@
 #include "LaterArticleActivity.h"
 
 #include <GfxRenderer.h>
+#include <HalGPIO.h>
 #include <HalStorage.h>
 #include <Logging.h>
 #include <Memory.h>
 
 #include <algorithm>
 
-#include "CrossPointSettings.h"
 #include "../RenderLock.h"
+#include "CrossPointSettings.h"
 #include "MappedInputManager.h"
 #include "activities/reader/ReaderActivity.h"
+#include "components/ReadingBar.h"
 #include "components/UITheme.h"
 #include "later/LaterReadingEpub.h"
 #include "later/LaterReadingStore.h"
@@ -19,19 +21,27 @@
 namespace fui = freeink::ui;
 
 LaterArticleActivity::LaterArticleActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
-                                           later::ArticleSummary article, std::string jsonPath)
+                                           later::ArticleSummary article, std::string jsonPath, bool openBody)
     : UiListActivity("LaterArticle", renderer, mappedInput),
+      openBody_(openBody),
       article_(std::move(article)),
       jsonPath_(std::move(jsonPath)) {}
 
 void LaterArticleActivity::onEnter() {
   rebuildRows();
   UiListActivity::onEnter();
+  // Keep this activity as the article controls when returning from the body.
+  if (openBody_) openView(later::ArticleView::Body);
 }
 
 int LaterArticleActivity::listCount() const { return static_cast<int>(rows_.size()); }
 
-const char* LaterArticleActivity::headerTitle() const { return article_.title.c_str(); }
+const char* LaterArticleActivity::headerTitle() const { return gpio.deviceIsX3() ? nullptr : article_.title.c_str(); }
+
+void LaterArticleActivity::drawFooter() {
+  if (!gpio.deviceIsX3()) return UiListActivity::drawFooter();
+  readingBar::draw(renderer, message_.empty() ? article_.title.c_str() : message_.c_str());
+}
 
 void LaterArticleActivity::rebuildRows() {
   const size_t count = 6;
@@ -46,12 +56,12 @@ void LaterArticleActivity::rebuildRows() {
     rows.push_back(item);
   };
   using later::UiText;
-  add(later::uiText(UiText::Body), article_.date + " · " + later::categoryText(article_.category), {});
+  add(later::uiText(UiText::Body), later::categoryText(article_.category), {});
   add(later::uiText(UiText::Translation), {}, {});
   add(later::uiText(UiText::Vocabulary), {}, {});
   add(later::uiText(UiText::Grammar), {}, {});
-  add(LATER_READING.isFavorite(article_.id) ? later::uiText(UiText::Unfavorite) : later::uiText(UiText::Favorite),
-      {}, {});
+  add(LATER_READING.isFavorite(article_.id) ? later::uiText(UiText::Unfavorite) : later::uiText(UiText::Favorite), {},
+      {});
   rows.back().toggle = true;
   rows.back().toggleChecked = LATER_READING.isFavorite(article_.id);
   add(later::uiText(UiText::Summary), article_.summary, message_);
@@ -68,11 +78,14 @@ void LaterArticleActivity::rebuildRows() {
 
 void LaterArticleActivity::buildScreen(UiScreen& screen) {
   const auto& metrics = UITheme::getInstance().getMetrics();
-  screen.setContentMarginFromScreen(fui::Insets{static_cast<int16_t>(metrics.topPadding + metrics.headerHeight), 0,
-                                                static_cast<int16_t>(metrics.buttonHintsHeight), 0});
+  const int header = gpio.deviceIsX3() ? 0 : metrics.headerHeight;
+  const int footer = gpio.deviceIsX3() ? readingBar::height(renderer) : metrics.buttonHintsHeight;
+  screen.setContentMarginFromScreen(
+      fui::Insets{static_cast<int16_t>(metrics.topPadding + header), 0, static_cast<int16_t>(footer), 0});
   screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
   fui::ListProps props;
-  rows_.front().value = later::uiText(LATER_READING.rubyEnabled() ? later::UiText::ShowingRuby : later::UiText::HiddenRuby);
+  rows_.front().value =
+      later::uiText(LATER_READING.rubyEnabled() ? later::UiText::ShowingRuby : later::UiText::HiddenRuby);
   props.items = rows_.data();
   props.count = static_cast<uint16_t>(rows_.size());
   props.action = ACTION_ROW;
@@ -115,8 +128,9 @@ void LaterArticleActivity::openView(const later::ArticleView view) {
       LOG_ERR("LATER", "EPUB generation failed: %s", error.c_str());
       {
         RenderLock lock(*this);
-        message_ = error == "translation-unavailable" ? later::uiText(later::UiText::TranslationUnavailable)
-                   : I18N.getLanguage() == Language::ZH ? error : later::uiText(later::UiText::EpubFailed);
+        message_ = error == "translation-unavailable"   ? later::uiText(later::UiText::TranslationUnavailable)
+                   : I18N.getLanguage() == Language::ZH ? error
+                                                        : later::uiText(later::UiText::EpubFailed);
         rebuildRows();
       }
       requestUpdate();
@@ -128,7 +142,15 @@ void LaterArticleActivity::openView(const later::ArticleView view) {
 
 void LaterArticleActivity::openPreparedView(const std::string& path) {
   auto reader = ReaderActivity::create(renderer, mappedInput, path, false);
-  if (!reader) return;
+  if (!reader) {
+    LOG_ERR("LATER", "Unable to allocate reader for article view");
+    {
+      RenderLock lock(*this);
+      message_ = later::uiText(later::UiText::EpubFailed);
+    }
+    requestUpdate();
+    return;
+  }
   reader->setArticleParent();
   startActivityForResult(std::move(reader), [this](const ActivityResult& result) {
     // A view switch replaces only the reader, not the article/list stack.

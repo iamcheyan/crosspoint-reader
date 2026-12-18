@@ -2,10 +2,12 @@
 
 #include <FontCacheManager.h>
 #include <GfxRenderer.h>
+#include <HalGPIO.h>
 #include <I18n.h>
 #include <Logging.h>
 #include <Memory.h>
 #include <WiFi.h>
+#include <esp_attr.h>
 
 #include <algorithm>
 
@@ -26,6 +28,17 @@ namespace fui = freeink::ui;
 namespace {
 constexpr unsigned long ACTION_HOLD_MS = 1000;
 constexpr int FOOTER_LINES = 3;
+struct ListResume {
+  int selection;
+  int category;
+  int tab;
+  bool categoryOpen;
+  bool recentAscending;
+  bool favoriteAscending;
+  bool valid;
+  char recentId[later::kMaxIdBytes + 1];
+};
+RTC_DATA_ATTR ListResume listResume{};
 constexpr later::UiText SCOPES[] = {later::UiText::FilterAll, later::UiText::FilterFavorites,
                                     later::UiText::FilterLatest};
 
@@ -39,11 +52,41 @@ LaterReadingActivity::LaterReadingActivity(GfxRenderer& renderer, MappedInputMan
 
 void LaterReadingActivity::onEnter() {
   std::string error;
-  if (!LATER_READING.load(error)) {
+  const bool loadSucceeded = LATER_READING.load(error);
+  if (!loadSucceeded) {
     statusMessage_ = I18N.getLanguage() == Language::ZH ? error : later::uiText(later::UiText::LoadFailed);
   }
+  const bool returningFromReader = gpio.deviceIsX3() && !resumeArticleId_.empty();
+  const auto saved = listResume;
+  listResume.valid = false;
+  if (gpio.deviceIsX3() && saved.valid && saved.tab >= 0 && saved.tab < tabCount() && loadSucceeded) {
+    tab_ = saved.tab;
+    categorySelection_ = std::clamp(saved.category, 0, static_cast<int>(LATER_READING.categories().size()));
+    categoryOpen_ = tab_ == 1 && saved.categoryOpen;
+    recentAscending_ = saved.recentAscending;
+    favoriteAscending_ = saved.favoriteAscending;
+    if (!returningFromReader && tab_ == 0 && saved.recentId[0]) resumeArticleId_ = saved.recentId;
+  }
   rebuildRows();
+  if (returningFromReader && (tab_ > 2 || (tab_ == 1 && !categoryOpen_) || initialSelection() == 0)) {
+    tab_ = 0;
+    categoryOpen_ = false;
+    rebuildRows();
+  }
+  if (saved.valid && gpio.deviceIsX3() && loadSucceeded)
+    restoredSelection_ = std::clamp(saved.selection, 0, listCount());
   UiTabListActivity::onEnter();
+  // A standalone reader restored after sleep has no article parent on its stack.
+  if (returningFromReader && ringPos() > 0) openArticle(ringPos() - 1, false);
+}
+
+void LaterReadingActivity::prepareForSleep() {
+  if (!gpio.deviceIsX3()) return;
+  listResume = {ringPos(), categorySelection_, tab_, categoryOpen_, recentAscending_, favoriteAscending_, true, {}};
+  if (tab_ == 0 && ringPos() > 0 && static_cast<size_t>(ringPos()) <= visibleArticles_.size()) {
+    const auto& id = LATER_READING.articles()[visibleArticles_[ringPos() - 1]].id;
+    snprintf(listResume.recentId, sizeof(listResume.recentId), "%s", id.c_str());
+  }
 }
 
 void LaterReadingActivity::onExit() {
@@ -59,7 +102,10 @@ void LaterReadingActivity::shutdownWifi() {
   }
 }
 
-int LaterReadingActivity::listCount() const { return static_cast<int>(rows_.size()); }
+int LaterReadingActivity::listCount() const {
+  if (gpio.deviceIsX3() && rows_.size() == 1 && !rows_.front().enabled) return 0;
+  return static_cast<int>(rows_.size());
+}
 
 const char* LaterReadingActivity::tabLabel(int index) const {
   const bool zh = I18N.getLanguage() == Language::ZH;
@@ -123,7 +169,10 @@ bool LaterReadingActivity::handleButtons() {
   using Button = MappedInputManager::Button;
   if (mappedInput.wasLongPressed(Button::Confirm, ACTION_HOLD_MS)) {
     if (ringPos() == 0 && tab_ == 3) {
-      onGoHome();
+      if (gpio.deviceIsX3())
+        stepTab(1);
+      else
+        onGoHome();
       return true;
     }
     if (ringPos() == 0 && (tab_ == 0 || tab_ == 2)) {
@@ -145,6 +194,8 @@ bool LaterReadingActivity::handleButtons() {
       moveRingTo(categorySelection_ + 1);
     } else if (ringPos() != 0)
       moveRingTo(0);
+    else if (gpio.deviceIsX3() && tab_ != 0)
+      onTabAction(0);
     else
       finish();
     return true;
@@ -154,7 +205,10 @@ bool LaterReadingActivity::handleButtons() {
       if (tab_ == 3) {
         showSyncConfirmation();
       } else if (tab_ == 4) {
-        onGoHome();
+        if (gpio.deviceIsX3())
+          moveRingTo(1);
+        else
+          onGoHome();
       } else {
         stepTab(1);
       }
@@ -191,12 +245,16 @@ void LaterReadingActivity::rebuildRows() {
   }
   if ((tab_ == 0 && recentAscending_) || (tab_ == 2 && favoriteAscending_))
     std::reverse(visibleArticles_.begin(), visibleArticles_.end());
-  filterSummary_ = later::uiText(SCOPES[static_cast<size_t>(LATER_READING.filter())]);
-  filterSummary_ += " · ";
-  filterSummary_ +=
+  filterSummary_ =
       category == "all" || category.empty() ? later::uiText(later::UiText::CategoryAll) : later::categoryText(category);
   rows_.clear();
   subtitles_.clear();
+  if (tab_ == 4 && gpio.deviceIsX3()) {
+    for (const auto* label : {tr(STR_BROWSE_FILES), tr(STR_LIBRARY), tr(STR_SETTINGS_TITLE), tr(STR_HOME)}) {
+      rows_.emplace_back().label = label;
+    }
+    return;
+  }
   if (tab_ == 3 || tab_ == 4) return;
   if (tab_ == 1 && !categoryOpen_) {
     auto& all = rows_.emplace_back();
@@ -220,7 +278,8 @@ void LaterReadingActivity::rebuildRows() {
   subtitles_.reserve(visibleArticles_.size());
   for (const size_t articleIndex : visibleArticles_) {
     const auto& article = LATER_READING.articles()[articleIndex];
-    auto& subtitle = subtitles_.emplace_back(article.date + " · " + later::categoryText(article.category));
+    auto& subtitle = subtitles_.emplace_back(later::categoryText(article.category));
+    if (!gpio.deviceIsX3()) subtitle = article.date + " · " + subtitle;
     if (LATER_READING.isFavorite(article.id)) subtitle = "★ " + subtitle;
     auto& row = rows_.emplace_back();
     row.actionValue = static_cast<int16_t>(rows_.size() - 1);
@@ -230,6 +289,10 @@ void LaterReadingActivity::rebuildRows() {
 }
 
 void LaterReadingActivity::buildScreen(UiScreen& screen) {
+  if (gpio.deviceIsX3() && !mappedInput.hasTouch()) {
+    buildReadingGrid(screen);
+    return;
+  }
   const auto& metrics = UITheme::getInstance().getMetrics();
   const int footer = metrics.buttonHintsHeight + FOOTER_LINES * renderer.getLineHeight(SMALL_FONT_ID);
   screen.setContentMarginFromScreen(
@@ -247,6 +310,23 @@ void LaterReadingActivity::buildScreen(UiScreen& screen) {
 
 void LaterReadingActivity::activateIndex(const int index) {
   if (busy_ || index < 0) return;
+  if (tab_ == 4 && gpio.deviceIsX3()) {
+    switch (index) {
+      case 0:
+        activityManager.goToFileBrowser();
+        break;
+      case 1:
+        activityManager.goToLibrary();
+        break;
+      case 2:
+        activityManager.goToSettings();
+        break;
+      case 3:
+        onGoHome();
+        break;
+    }
+    return;
+  }
   if (tab_ == 1 && !categoryOpen_) {
     if (static_cast<size_t>(index) > LATER_READING.categories().size()) return;
     if (!LATER_READING.setSelectedCategory(index == 0 ? "all" : LATER_READING.categories()[index - 1])) {
@@ -258,14 +338,18 @@ void LaterReadingActivity::activateIndex(const int index) {
     categorySelection_ = index;
     categoryOpen_ = true;
     rebuildRows();
-    moveRingTo(1);
+    moveRingTo(listCount() ? 1 : 0);
     return;
   }
+  openArticle(index, gpio.deviceIsX3());
+}
+
+void LaterReadingActivity::openArticle(const int index, const bool openBody) {
   if (static_cast<size_t>(index) >= visibleArticles_.size()) return;
   app.clearTapFlash();
   const auto& article = LATER_READING.articles()[visibleArticles_[index]];
-  auto detail =
-      makeUniqueNoThrow<LaterArticleActivity>(renderer, mappedInput, article, LATER_READING.sourceJsonPath(article));
+  auto detail = makeUniqueNoThrow<LaterArticleActivity>(renderer, mappedInput, article,
+                                                        LATER_READING.sourceJsonPath(article), openBody);
   if (!detail) {
     LOG_ERR("LATER", "OOM opening article details");
     return;
@@ -291,6 +375,7 @@ void LaterReadingActivity::render(RenderLock&& lock) {
 }
 
 void LaterReadingActivity::drawFooter() {
+  if (gpio.deviceIsX3() && !mappedInput.hasTouch()) return;
   const auto& metrics = UITheme::getInstance().getMetrics();
   const int line = renderer.getLineHeight(SMALL_FONT_ID);
   const int bottom = renderer.getScreenHeight() - metrics.buttonHintsHeight;
@@ -310,6 +395,18 @@ void LaterReadingActivity::drawFooter() {
 }
 
 bool LaterReadingActivity::handleCustomInput() {
+  if (syncResultVisible_ && gpio.deviceIsX3() && !busy_) {
+    using Button = MappedInputManager::Button;
+    if (mappedInput.wasReleased(Button::Back) || mappedInput.wasReleased(Button::Confirm) ||
+        mappedInput.wasReleased(Button::NavNext) || mappedInput.wasReleased(Button::NavPrevious)) {
+      RenderLock lock(*this);
+      syncResultVisible_ = false;
+      syncDetail_.clear();
+      statusMessage_.clear();
+      requestUpdate();
+    }
+    return true;
+  }
   return popup_.handleInput(mappedInput, [this] { requestUpdate(); });
 }
 
