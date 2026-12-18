@@ -14,6 +14,9 @@
 #include "MappedInputManager.h"
 #include "activities/network/WifiSelectionActivity.h"
 #include "components/UITheme.h"
+#include "components/icons/laterReadingIcons.h"
+#include "components/icons/listIcons.h"
+#include "components/icons/readerToolbarIcons.h"
 #include "fontIds.h"
 #include "later/LaterReadingSyncLog.h"
 #include "later/LaterReadingText.h"
@@ -25,10 +28,14 @@ constexpr unsigned long ACTION_HOLD_MS = 1000;
 constexpr int FOOTER_LINES = 3;
 constexpr later::UiText SCOPES[] = {later::UiText::FilterAll, later::UiText::FilterFavorites,
                                     later::UiText::FilterLatest};
+
 }  // namespace
 
-LaterReadingActivity::LaterReadingActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
-    : UiTabListActivity("LaterReading", renderer, mappedInput) {}
+LaterReadingActivity::LaterReadingActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
+                                           const bool cleanInitialRefresh)
+    : UiTabListActivity("LaterReading", renderer, mappedInput) {
+  setCleanInitialRefresh(cleanInitialRefresh);
+}
 
 void LaterReadingActivity::onEnter() {
   std::string error;
@@ -57,16 +64,21 @@ int LaterReadingActivity::listCount() const { return static_cast<int>(rows_.size
 const char* LaterReadingActivity::tabLabel(int index) const {
   const bool zh = I18N.getLanguage() == Language::ZH;
   const bool ja = I18N.getLanguage() == Language::JA;
-  static const char* const labels[][3] = {{"最近", "最近", "Recent"},
-                                          {"类别", "分類", "Categories"},
-                                          {"收藏", "お気に入り", "Favorites"},
-                                          {"同步", "同期", "Sync"}};
+  static const char* const labels[][3] = {{"最近", "最近", "Recent"}, {"分类", "分類", "Category"}};
+  if (index >= 2) return "";
   return labels[index][zh ? 0 : ja ? 1 : 2];
 }
 
+fui::BitmapRef LaterReadingActivity::tabIcon(int index) const {
+  if (index == 2) return fui::bitmapFromIcon(favoriteAscending_ ? icon_later_star_up_24 : icon_later_star_down_24);
+  if (index == 3) return fui::bitmapFromIcon(icon_refresh_cw_24);
+  if (index == 4) return fui::bitmapFromIcon(icon_reader_contents_24);
+  return {};
+}
+
 fui::TabIndicator LaterReadingActivity::tabIndicator(int index) const {
-  if (index != tab_ || (index != 0 && index != 2)) return fui::TabIndicator::None;
-  return (index == 0 ? recentAscending_ : favoriteAscending_) ? fui::TabIndicator::Up : fui::TabIndicator::Down;
+  if (index != tab_ || index != 0) return fui::TabIndicator::None;
+  return recentAscending_ ? fui::TabIndicator::Up : fui::TabIndicator::Down;
 }
 
 void LaterReadingActivity::showSyncConfirmation() {
@@ -82,6 +94,10 @@ void LaterReadingActivity::showSyncConfirmation() {
 
 void LaterReadingActivity::onTabAction(int index) {
   if (index < 0 || index >= tabCount()) return;
+  if (index == 4) {
+    onGoHome();
+    return;
+  }
   if (index == 3 && tab_ == 3) {
     showSyncConfirmation();
     return;
@@ -94,11 +110,22 @@ void LaterReadingActivity::onTabAction(int index) {
   requestUpdate();
 }
 
-void LaterReadingActivity::stepTab(int direction) { onTabAction((tab_ + direction + tabCount()) % tabCount()); }
+void LaterReadingActivity::stepTab(const int direction) {
+  RenderLock lock(*this);
+  tab_ = (tab_ + direction + tabCount()) % tabCount();
+  categoryOpen_ = false;
+  rebuildRows();
+  activeNav().requestSelection(0);
+  requestUpdate();
+}
 
 bool LaterReadingActivity::handleButtons() {
   using Button = MappedInputManager::Button;
   if (mappedInput.wasLongPressed(Button::Confirm, ACTION_HOLD_MS)) {
+    if (ringPos() == 0 && tab_ == 3) {
+      onGoHome();
+      return true;
+    }
     if (ringPos() == 0 && (tab_ == 0 || tab_ == 2)) {
       RenderLock lock(*this);
       if (tab_ == 0)
@@ -126,8 +153,11 @@ bool LaterReadingActivity::handleButtons() {
     if (ringPos() == 0) {
       if (tab_ == 3) {
         showSyncConfirmation();
-      } else
+      } else if (tab_ == 4) {
+        onGoHome();
+      } else {
         stepTab(1);
+      }
     } else
       activateIndex(ringPos() - 1);
     return true;
@@ -135,7 +165,7 @@ bool LaterReadingActivity::handleButtons() {
   return false;
 }
 
-const char* LaterReadingActivity::headerTitle() const { return later::uiText(later::UiText::Header); }
+const char* LaterReadingActivity::headerTitle() const { return nullptr; }
 
 void LaterReadingActivity::rebuildRows() {
   const auto category = tab_ == 1 && categoryOpen_ ? LATER_READING.selectedCategory() : "all";
@@ -167,7 +197,7 @@ void LaterReadingActivity::rebuildRows() {
       category == "all" || category.empty() ? later::uiText(later::UiText::CategoryAll) : later::categoryText(category);
   rows_.clear();
   subtitles_.clear();
-  if (tab_ == 3) return;
+  if (tab_ == 3 || tab_ == 4) return;
   if (tab_ == 1 && !categoryOpen_) {
     auto& all = rows_.emplace_back();
     all.label = later::uiText(later::UiText::CategoryAll);
@@ -203,7 +233,7 @@ void LaterReadingActivity::buildScreen(UiScreen& screen) {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const int footer = metrics.buttonHintsHeight + FOOTER_LINES * renderer.getLineHeight(SMALL_FONT_ID);
   screen.setContentMarginFromScreen(
-      fui::Insets{static_cast<int16_t>(metrics.topPadding + metrics.headerHeight), 0, static_cast<int16_t>(footer), 0});
+      fui::Insets{static_cast<int16_t>(metrics.topPadding), 0, static_cast<int16_t>(footer), 0});
   screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
   buildTabBar(screen);
   fui::ListProps props;

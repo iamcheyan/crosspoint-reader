@@ -325,8 +325,8 @@ void ActivityManager::goToLibrary() {
   replaceActivity(std::move(activity));
 }
 
-void ActivityManager::goToLaterReading(const std::string_view articleId) {
-  auto activity = makeUniqueNoThrow<LaterReadingActivity>(renderer, mappedInput);
+void ActivityManager::goToLaterReading(const std::string_view articleId, const bool cleanInitialRefresh) {
+  auto activity = makeUniqueNoThrow<LaterReadingActivity>(renderer, mappedInput, cleanInitialRefresh);
   if (!activity) {
     LOG_ERR("ACT", "OOM: later reading activity");
     return;

@@ -92,7 +92,7 @@ class ActivityManager {
   void goToSettings(SettingsSection openSection = SettingsSection::End);
   void goToFileBrowser(std::string path = {});
   void goToLibrary();
-  void goToLaterReading(std::string_view articleId = {});
+  void goToLaterReading(std::string_view articleId = {}, bool cleanInitialRefresh = false);
   void goToBrowser();
   void goToPlugins();
   void goToReader(std::string path, bool allowFastInitialRefresh = false);

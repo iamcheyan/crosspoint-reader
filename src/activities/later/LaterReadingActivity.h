@@ -9,7 +9,7 @@
 
 class LaterReadingActivity final : public UiTabListActivity {
  public:
-  LaterReadingActivity(GfxRenderer& renderer, MappedInputManager& mappedInput);
+  LaterReadingActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool cleanInitialRefresh = false);
   void resumeAt(std::string_view id) { resumeArticleId_ = id; }
   void onEnter() override;
   void onExit() override;
@@ -17,9 +17,10 @@ class LaterReadingActivity final : public UiTabListActivity {
   bool preventAutoSleep() override { return busy_; }
 
  protected:
-  int tabCount() const override { return 4; }
+  int tabCount() const override { return 5; }
   int activeTab() const override { return tab_; }
   const char* tabLabel(int index) const override;
+  freeink::ui::BitmapRef tabIcon(int index) const override;
   freeink::ui::TabIndicator tabIndicator(int index) const override;
   void onTabAction(int index) override;
   void stepTab(int direction) override;

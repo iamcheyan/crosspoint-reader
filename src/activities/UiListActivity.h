@@ -86,6 +86,12 @@ class UiListActivity : public Activity, protected UiAppHost {
   void syncListViewport(UiScreen& screen, freeink::ui::ListProps& props, int selectionOffset = 0);
   // Move the selection to index and pull the viewport to it.
   void moveSelectionTo(int index);
+  void setCleanInitialRefresh(bool pending = true) { cleanInitialRefreshPending = pending; }
+  bool consumeCleanInitialRefresh() {
+    const bool pending = cleanInitialRefreshPending;
+    cleanInitialRefreshPending = false;
+    return pending;
+  }
 
   // --- shared state ----------------------------------------------------------
   // Selection + viewport (selected/top/visibleRows/followOnBuild). Access via
@@ -94,6 +100,7 @@ class UiListActivity : public Activity, protected UiAppHost {
   ButtonNavigator buttonNavigator;
 
  private:
+  bool cleanInitialRefreshPending = false;
   static void screenTrampoline(UiScreen& screen, void* user);
   static void rowActionTrampoline(const freeink::ui::ActionEvent& event, void* user);
   // Named apart from UiAppHost::routeTouch so the host overload stays visible

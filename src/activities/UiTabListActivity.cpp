@@ -107,6 +107,7 @@ void UiTabListActivity::buildTabBar(UiScreen& screen) {
   fui::TabItem tabs[MAX_TABS];
   for (int i = 0; i < count; i++) {
     tabs[i].label = tabLabel(i);
+    tabs[i].icon = tabIcon(i);
     tabs[i].value = static_cast<int16_t>(i);
     tabs[i].selected = activeTab() == i;
     tabs[i].indicator = tabIndicator(i);

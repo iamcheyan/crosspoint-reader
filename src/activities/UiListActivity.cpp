@@ -261,5 +261,5 @@ void UiListActivity::render(RenderLock&&) {
     renderUi();
   }
   drawFooter();
-  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+  renderer.displayBuffer(consumeCleanInitialRefresh() ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
 }

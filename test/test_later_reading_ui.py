@@ -74,7 +74,27 @@ class LaterReadingUi(unittest.TestCase):
         self.assertIn('view == later::ArticleView::Translation', direct)
         self.assertIn('buildArticleEpub', direct)
 
-    def test_sync_renders_each_stage_and_resets_view(self):
+    def test_boot_home_and_top_navigation(self):
+        main = (ROOT / 'src/main.cpp').read_text()
+        self.assertEqual(main.count('activityManager.goToLaterReading({}, cleanInitialHome);'), 2)
+        self.assertIn('int tabCount() const override { return 5; }',
+                      (ROOT / 'src/activities/later/LaterReadingActivity.h').read_text())
+        self.assertIn('onGoHome();', method('onTabAction'))
+        self.assertIn('stepTab(1)', method('handleButtons'))
+        self.assertNotIn('onTabAction((tab_ + direction', method('stepTab'))
+        self.assertIn('if (ringPos() == 0 && tab_ == 3)', method('handleButtons'))
+        self.assertIn('onGoHome();', method('handleButtons'))
+        self.assertIn('Category', method('tabLabel'))
+        self.assertNotIn('Cats', method('tabLabel'))
+        self.assertIn('bitmapFromIcon(favoriteAscending_ ? icon_later_star_up_24 : icon_later_star_down_24)', SOURCE)
+        self.assertIn('bitmapFromIcon(icon_refresh_cw_24)', SOURCE)
+        self.assertIn('const char* LaterReadingActivity::headerTitle() const { return nullptr; }', SOURCE)
+        self.assertIn('setCleanInitialRefresh(cleanInitialRefresh)', SOURCE)
+        list_base = (ROOT / 'src/activities/UiListActivity.cpp').read_text()
+        self.assertIn('consumeCleanInitialRefresh() ? HalDisplay::HALF_REFRESH', list_base)
+        self.assertIn('fui::Insets{static_cast<int16_t>(metrics.topPadding), 0,', SOURCE)
+
+    def test_sync_stays_confirmed(self):
         sync = method('runSync')
         for stage in ('IndexDownload', 'IndexValidation', 'ArticleDownload', 'CatalogValidation', 'Publication'):
             self.assertIn('SyncStage::' + stage, sync)

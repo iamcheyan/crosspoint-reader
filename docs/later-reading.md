@@ -1,7 +1,9 @@
 # Later Reading (X3 fork)
 
 Later Reading syncs the public JSON lessons from `iamcheyan/japanese-daily-reading`
-onto the SD card and reads them through the existing EPUB reader.
+onto the SD card and reads them through the existing EPUB reader. It is the
+normal X3 startup screen; use the top menu icon to open the existing Home menu
+for files, library, settings, and other features.
 
 ## Configuration
 
@@ -48,14 +50,25 @@ verified by the firmware HTTP client.
 
 ## Reading controls
 
-Later Reading opens the local catalog without Wi-Fi. On X3, use Up/Down to move between the tab bar and rows. Confirm on a row opens it. Back returns from a category to its category row or from a list to the tab bar. Hold a direction to change tabs.
+Later Reading opens the local catalog without Wi-Fi and is the default X3 home
+screen (a wake from an open book still resumes the reader). Its header title is
+omitted to give the list more room. On X3,
+use Up/Down to move between the tab bar and rows. Confirm on a row opens it.
+Back returns from a category to its category row or from a list to the tab bar.
+Hold a direction to change tabs. The top menu icon opens the existing Home menu,
+where files, library, settings, and other functions remain available.
 
 - Recent: up to ten articles by source date. When returning from an older article, its row can replace the tenth entry for navigation.
 - Categories: the first row shows all articles. Other rows open individual categories.
-- Favorites: sorted by order of addition. Add or remove favorites in article details.
-- Sync: switching tabs never starts Wi-Fi. Confirm on Sync opens a prompt with No selected. Only Yes starts Wi-Fi.
+- Favorites: sorted by order of addition. Add or remove favorites in article details; the star tab icon has no text label and includes the current sort direction.
+- Sync: the refresh tab icon has no text label. Switching tabs never starts Wi-Fi. Confirm on Sync opens a prompt with No selected. Only Yes starts Wi-Fi.
 
-Confirm on the first three tab labels advances to the next tab. Hold Confirm for one second on Recent or Favorites to reverse the order. The arrow shows the direction. Select the translation language in the reader menu or More panel.
+Confirm on Recent, Categories, or Favorites advances to the next tab. On the
+Sync tab, Confirm opens the sync prompt; hold Confirm there to open Home. On
+touch devices, tap the menu icon directly.
+Hold Confirm for one second on Recent or Favorites to reverse the order. The
+Recent indicator and compact star-arrow icon show the direction. Select the translation language in the reader menu
+or More panel.
 
 Opening an article shows body, translation, vocabulary, and grammar as separate
 on-demand EPUBs. The body EPUB omits `<rt>` furigana while the toggle is off;
