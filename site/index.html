@@ -1,63 +1,12 @@
 <!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="CrossPoint for Xteink X3 — a multilingual, open-source e-reader firmware.">
-  <title>CrossPoint · X3 Reader Firmware</title>
-  <link rel="icon" type="image/png" href="assets/logo.png">
-  <link rel="stylesheet" href="styles.css">
-</head>
-<body>
-  <a class="skip-link" href="#main" data-i18n="skip">Skip to content</a>
-  <header class="site-header">
-    <a class="brand" href="#top" aria-label="CrossPoint home"><span class="brand-mark">C</span><span>CrossPoint</span></a>
-    <div class="header-actions">
-      <nav class="language-switcher" aria-label="Language">
-        <button type="button" data-lang="en" aria-pressed="true">EN</button>
-        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
-        <button type="button" data-lang="ja" aria-pressed="false">日本語</button>
-      </nav>
-      <a class="header-link" href="https://github.com/iamcheyan/crosspoint-reader" target="_blank" rel="noreferrer" data-i18n="github">GitHub ↗</a>
-    </div>
-  </header>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="CrossPoint open firmware for 阅星瞳 X3"><meta name="theme-color" content="#FAF9F5"><title>CrossPoint · 阅星瞳 X3</title><link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png"><link rel="icon" sizes="16x16" href="assets/icons/favicon-16.png"><link rel="icon" sizes="32x32" href="assets/icons/favicon-32.png"><link rel="stylesheet" href="styles.css"></head><body>
+<a class="skip" href="#top" data-i18n="skip">Skip to content</a><header><a class="brand" href="#top"><img src="assets/icons/primary-192.png" alt="" width="30"> CrossPoint</a><nav aria-label="Language"><a data-i18n="source" href="https://github.com/iamcheyan/crosspoint-reader">Source</a><a data-i18n="issues" href="https://github.com/iamcheyan/crosspoint-reader/issues">Issues</a><button data-lang="en">EN</button><button data-lang="zh">中文</button><button data-lang="ja">日本語</button></nav></header>
+<main id="top"><section class="hero"><div><p class="eyebrow" data-i18n="eyebrow">XTEINK X3 · OPEN FIRMWARE</p><h1 data-i18n="hero">A quieter place<br>for a daily page.</h1><p class="intro" data-i18n="intro">Your Agent turns daily Japanese questions into reading, kept in your own repository and ready for the X3.</p><a class="button" href="https://github.com/iamcheyan/crosspoint-reader/releases" data-i18n="release">X3 releases</a> <a class="text-link" href="#setup" data-i18n="setup">SD card setup ↓</a></div><div><div class="device" role="group" aria-label="Interactive Xteink X3 mockup"><i class="nub top top-one"></i><i class="nub top top-two"></i><i class="nub left left-one"></i><i class="nub left left-two"></i><i class="nub right"></i><div class="screen" id="device-screen" aria-live="polite"></div><div class="tray" aria-hidden="true"><i></i><i></i></div></div><p class="caption" data-i18n="deviceCaption">Tap an article or tab to explore the sample screen.</p></div></section>
+<section class="agent"><p class="eyebrow" data-i18n="flowLabel">A DAILY LOOP, YOURS TO KEEP</p><h2 data-i18n="flowTitle">From a question to a quiet page.</h2><p class="flow-intro" data-i18n="flowIntro">Your Agent tends a reading shelf in a repository you own; the X3 brings it offline.</p><div class="flow"><article><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 5v5m0 20v5M5 20h5m20 0h5M9 9l4 4m14 14 4 4m0-22-4 4m-14 14-4 4M15 17h10v8H15zM17 14h6"/></svg><span>01</span><h3 data-i18n="step1">Ask about Japanese</h3><p data-i18n="step1p">Ask your AI Agent about words, grammar or a topic each day.</p></article><b class="arrow" aria-hidden="true">→</b><article><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M8 7h24v27H8zM14 14h12m-12 6h12m-12 6h8M13 4v6m14-6v6"/></svg><span>02</span><h3 data-i18n="step2">Agent writes for you</h3><p data-i18n="step2p">Your Agent shapes those questions into personal Japanese reading.</p></article><b class="arrow" aria-hidden="true">→</b><article><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 27V6m-8 8 8-8 8 8M8 23v10h24V23"/></svg><span>03</span><h3 data-i18n="step3">Push to your GitHub</h3><p data-i18n="step3p">Your configurable repository holds the data: yours to see, own and maintain with your Agent.</p></article><b class="arrow" aria-hidden="true">→</b><article><svg viewBox="0 0 40 40" aria-hidden="true"><rect x="9" y="4" width="22" height="32" rx="2"/><path d="M13 9h14v18H13zM13 31h14M5 15l-3 5 3 5m30-10 3 5-3 5"/></svg><span>04</span><h3 data-i18n="step4">Sync to 阅星瞳 X3</h3><p data-i18n="step4p">Sync over Wi-Fi from the device, then read offline, anywhere.</p></article></div></section>
+<section id="setup" class="split"><div><svg class="env-art" viewBox="0 0 170 120" role="img" aria-label="MicroSD card and .env note"><path d="M25 12h76l27 27v66H25zM101 12v28h27M40 57h73M40 69h73M40 81h45"/><path d="M79 62h75v45H79zM88 76h49M88 86h38"/><text x="88" y="73">.env</text></svg><p class="eyebrow" data-i18n="envlabel">A NOTE FOR THE SD CARD</p><h2 data-i18n="envtitle">Leave the password<br>off the little keyboard.</h2><p data-i18n="envdesc">Set your own reading repository with LATER_READING_REPO. Add the file to your SD card root; Wi-Fi sync is started manually from the device Sync tab. Passwords are plain text, so keep the file private.</p><a href="https://github.com/iamcheyan/crosspoint-reader/blob/main/docs/environment.md" data-i18n="envguide">Environment guide ↗</a></div><div class="env"><div class="envhead"><span data-i18n="envcaption">SD card / .env · example</span><button id="copy" data-i18n="copy">Copy</button></div><pre id="env-code">WIFI_SSID_1=your-network
+WIFI_PASSWORD_1=your-password
 
-  <main id="main">
-    <section id="top" class="hero page-grid" aria-labelledby="hero-title">
-      <div class="hero-copy">
-        <p class="eyebrow" data-i18n="eyebrow">OPEN-SOURCE E-READER FIRMWARE · XTEINK X3</p>
-        <h1 id="hero-title" data-i18n-html="heroTitle">A reader that<br><em>leaves room</em><br>for reading.</h1>
-        <p class="hero-intro" data-i18n="heroIntro">CrossPoint is a calm, capable firmware fork for the Xteink X3. Built for books, your language, and a device that remains yours.</p>
-        <div class="hero-actions">
-          <a class="button button-ink" href="https://github.com/iamcheyan/crosspoint-reader/releases" target="_blank" rel="noreferrer" data-i18n="download">View releases</a>
-          <a class="text-link" href="#features" data-i18n="explore">Explore the edition <span aria-hidden="true">↓</span></a>
-        </div>
-      </div>
-      <figure class="hero-image"><img src="assets/cover.jpg" alt="CrossPoint running on an Xteink e-reader" data-i18n-alt="heroAlt"><figcaption data-i18n="imageCaption">A reader should feel like a page, not a dashboard.</figcaption></figure>
-      <aside class="hero-note"><span class="note-number">01</span><p data-i18n="heroNote">Made with the ESP32-C3 X3 in mind: 16 MB flash, no PSRAM, and no unnecessary weight.</p></aside>
-    </section>
-
-    <section id="features" class="edition-section" aria-labelledby="features-title">
-      <div class="section-heading"><span class="section-index">02</span><p class="eyebrow" data-i18n="featureEyebrow">THE READER, RECONSIDERED</p><h2 id="features-title" data-i18n="featuresTitle">The essentials<br>are not basic.</h2></div>
-      <div class="feature-list">
-        <article><span>01</span><h3 data-i18n="f1Title">Read in your language</h3><p data-i18n="f1Text">A complete English, Simplified Chinese, and Japanese interface. A compact built-in UI subset keeps menus legible; full reading families belong on the SD card.</p></article>
-        <article><span>02</span><h3 data-i18n="f2Title">Designed for the X3</h3><p data-i18n="f2Text">A practical fork focused on the Xteink X3 and its ESP32-C3 limits: careful flash use, no assumed PSRAM, and a firmware that respects the hardware.</p></article>
-        <article><span>03</span><h3 data-i18n="f3Title">Books first, formats included</h3><p data-i18n="f3Text">EPUB 2/3, TXT, XTC/XTCH, and BMP, with typography, annotations, chapter navigation, bookmarks, dictionaries, and a quiet reading mode.</p></article>
-        <article><span>04</span><h3 data-i18n="f4Title">A reader you can keep</h3><p data-i18n="f4Text">Open source and free. Bring your own fonts, move your own files, browse OPDS catalogs, use Calibre and WebDAV, and inspect every change.</p></article>
-      </div>
-    </section>
-
-    <section class="language-section page-grid" aria-labelledby="language-title">
-      <div class="language-copy"><p class="eyebrow" data-i18n="languageEyebrow">THREE LANGUAGES, ONE READER</p><h2 id="language-title" data-i18n="languageTitle">The interface<br>meets the page.</h2><p data-i18n="languageText">Choose English, 简体中文, or 日本語. When Wi-Fi is available, the X3 can fetch the matching full reading font to its SD card without replacing a font you selected yourself.</p><a class="text-link" href="https://github.com/iamcheyan/crosspoint-reader/blob/develop/docs/sd-card-fonts.md" target="_blank" rel="noreferrer" data-i18n="fontGuide">Read the font guide <span aria-hidden="true">↗</span></a></div>
-      <div class="language-samples" aria-label="Language samples"><p lang="en">A quiet place for a long chapter.</p><p lang="zh-CN">让每一页，都回到阅读本身。</p><p lang="ja">物語に、静かな余白を。</p></div>
-      <div class="language-caption"><span class="note-number">03</span><p data-i18n="languageCaption">Embedded UI glyphs are intentionally small. Full novels belong to the SD card, not precious firmware space.</p></div>
-    </section>
-
-    <section class="workflow-section" aria-labelledby="workflow-title"><div class="workflow-head"><p class="eyebrow" data-i18n="workflowEyebrow">WITHOUT A WALL AROUND YOUR BOOKS</p><h2 id="workflow-title" data-i18n="workflowTitle">Your library,<br>your way.</h2></div><ol class="workflow-list"><li><span>01</span><h3 data-i18n="w1Title">Bring a book</h3><p data-i18n="w1Text">Use the file browser, Wi-Fi transfer, WebDAV, Calibre wireless, or an OPDS catalog.</p></li><li><span>02</span><h3 data-i18n="w2Title">Make it yours</h3><p data-i18n="w2Text">Choose fonts, themes, controls, refresh behavior, language, and reading direction.</p></li><li><span>03</span><h3 data-i18n="w3Title">Keep reading</h3><p data-i18n="w3Text">Bookmarks, highlights, clippings, dictionaries, sync, and local files stay close at hand.</p></li></ol></section>
-
-    <section class="open-section" aria-labelledby="open-title"><p class="eyebrow" data-i18n="openEyebrow">A FORK WITH A CLEAR FOCUS</p><h2 id="open-title" data-i18n-html="openTitle">Open firmware.<br><em>Considered for X3.</em></h2><p data-i18n="openText">This independent CrossPoint edition is maintained for people reading on Xteink X3 devices. Its source is public, its direction is visible, and its limits are stated plainly.</p><div class="open-links"><a class="button button-paper" href="https://github.com/iamcheyan/crosspoint-reader" target="_blank" rel="noreferrer" data-i18n="source">Read the source</a><a class="text-link" href="https://github.com/iamcheyan/crosspoint-reader/issues" target="_blank" rel="noreferrer" data-i18n="issues">Follow development <span aria-hidden="true">↗</span></a></div></section>
-  </main>
-  <footer><span>CrossPoint</span><span data-i18n="footer">An independent X3-focused fork · A project by Cheyan</span><a href="#top" data-i18n="top">Back to top ↑</a></footer>
-  <script src="site.js"></script>
-</body>
-</html>
+LATER_READING_REPO=https://github.com/<wbr><span class="env-repo-path">&lt;your-name&gt;/&lt;your-repo&gt;</span>
+LATER_READING_REF=main</pre></div></section>
+<section class="bento"><article class="excerpt"><span data-i18n="sample">A small sample · not device content</span><h2>残りの粘土</h2><p>窓辺に残った粘土は、昨日より少しだけ乾いていた。指先でそっと押すと、まだ形を変える余地があった。</p><small>のこりのねんど · 物語</small></article><article><p class="eyebrow" data-i18n="more">ALSO IN THE READER</p><p data-i18n="features">EPUB 2/3 · TXT · XTC/XTCH · BMP<br>English / 简体中文 / 日本語<br>SD-card CJK fonts · Dictionary · Bookmarks</p><a href="https://github.com/iamcheyan/crosspoint-reader/blob/main/docs/later-reading.md" data-i18n="laterguide">Later Reading guide ↗</a><br><a href="https://github.com/iamcheyan/crosspoint-reader/blob/main/docs/sd-card-fonts.md" data-i18n="fontguide">SD-card font guide ↗</a></article></section>
+<section class="downloads"><p class="eyebrow" data-i18n="downloadlabel">WHEN YOU ARE READY</p><h2 data-i18n="downloadtitle">Keep a little room for reading.</h2><p data-i18n="downloadtext">Test releases are prereleases. Verify the checksum and back up your SD card before installing.</p><a href="https://github.com/iamcheyan/crosspoint-reader/releases" data-i18n="release">Releases ↗</a> · <a href="https://github.com/iamcheyan/crosspoint-reader/blob/main/docs/x3-firmware-download.md" data-i18n="install">Installation notes</a></section></main><footer><span data-i18n="footer">CrossPoint · 阅星瞳 X3</span></footer><script src="site.js"></script></body></html>
