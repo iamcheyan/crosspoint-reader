@@ -215,7 +215,14 @@ int main(int argc, char** argv) {
   const auto pointer = laterTestPath("/later-reading/current.txt");
   writeSource(pointer.string() + ".bak", "corrupt!");
   assert(store.load(error) && store.generation() == secondGeneration);
-  assert(!std::filesystem::exists(pointer.string() + ".bak"));
+  assert(std::filesystem::exists(pointer.string() + ".bak") && readSource(pointer) == secondGeneration);
+  assert(!store.sync(nullptr, error));
+  assert(readSource(pointer) == secondGeneration && readSource(pointer.string() + ".bak") == "corrupt!");
+  std::filesystem::remove(pointer.string() + ".bak");
+  writeSource(pointer.string() + ".bak", firstGeneration);
+  assert(store.load(error) && store.generation() == firstGeneration);
+  assert(readSource(pointer) == firstGeneration && !std::filesystem::exists(pointer.string() + ".bak"));
+  writeSource(pointer, secondGeneration);
   writeSource(pointer.string() + ".bak", firstGeneration);
   writeSource(pointer, "invalid!");
   assert(store.load(error) && store.generation() == firstGeneration);
@@ -264,6 +271,8 @@ int main(int argc, char** argv) {
   assert(offline.isFavorite("sample") && offline.rubyEnabled() && !offline.toggleFavorite("sample"));
   assert(!offline.sync(nullptr, error));
   unsetenv("READ_ONLY");
+  assert(offline.setTranslationEnglish(true));  // Retry the validated backup once storage becomes writable.
+  assert(offline.isFavorite("sample") && offline.rubyEnabled());
   assert(store.load(error) && store.generation() == secondGeneration && store.isFavorite("sample"));
   writeSource(settings, "{}");
   assert(!store.load(error) && store.isFavorite("sample"));
@@ -286,6 +295,64 @@ int main(int argc, char** argv) {
   RECENT_BOOKS.books.clear();
   assert(store.sync(nullptr, error) && std::filesystem::exists(root / "generations" / pinned));
   assert(std::filesystem::exists(orphan) && std::filesystem::exists(root / "generations" / secondGeneration));
+
+  const auto remoteIndex = sourceRoot / "articles/index.json";
+  const auto originalIndex = readSource(remoteIndex);
+  const auto previousGeneration = store.generation();
+  const auto previousArticle = laterTestPath(store.sourceJsonPath(store.articles().front()));
+  const auto previousArticleContent = readSource(previousArticle);
+  for (const auto* invalid :
+       {"[", "{}", "null", "[123]", "[\"../unsafe.json\"]", "[\"articles/sample.json\",\"articles/sample.json\"]"}) {
+    writeSource(remoteIndex, invalid);
+    downloaded = 99;
+    assert(!store.sync(nullptr, error, &downloaded));
+    assert(downloaded == 0 && store.generation() == previousGeneration && store.articles().size() == 2);
+    assert(readSource(current) == previousGeneration && readSource(previousArticle) == previousArticleContent);
+  }
+  writeSource(remoteIndex, " [ ] \n");
+  downloaded = 99;
+  stages.clear();
+  assert(store.sync([&](size_t, size_t, Stage stage) { stages.push_back(stage); }, error, &downloaded));
+  assert(downloaded == 0 && store.generation() != previousGeneration && store.articles().empty());
+  assert((stages == std::vector<Stage>{Stage::IndexDownload, Stage::IndexValidation, Stage::CatalogValidation,
+                                       Stage::Publication}));
+  assert(readSource(previousArticle) == previousArticleContent && store.isFavorite("sample"));
+  const auto emptyGeneration = store.generation();
+  later::LaterReadingStore emptyReload;
+  assert(emptyReload.load(error) && emptyReload.generation() == emptyGeneration && emptyReload.articles().empty());
+  assert(emptyReload.isFavorite("sample") && readSource(previousArticle) == previousArticleContent);
+
+  // Exercise both directions: an empty catalog is a valid committed backup too.
+  for (const bool oldEmpty : {false, true}) {
+    const auto& oldGeneration = oldEmpty ? emptyGeneration : previousGeneration;
+    const auto& newGeneration = oldEmpty ? previousGeneration : emptyGeneration;
+    for (const std::string stage : {"before-backup", "after-backup", "after-replace", "complete"}) {
+      const auto backup = std::filesystem::path(current.string() + ".bak");
+      const auto temp = std::filesystem::path(current.string() + ".tmp");
+      std::filesystem::remove(backup);
+      writeSource(current, oldGeneration);
+      writeSource(temp, newGeneration);
+      setenv("LATER_REPLACE_INTERRUPT", stage.c_str(), 1);
+      assert(Storage.replaceFile("/later-reading/current.txt.tmp", "/later-reading/current.txt") ==
+             (stage == "complete"));
+      unsetenv("LATER_REPLACE_INTERRUPT");
+      assert(std::filesystem::exists(backup) == (stage == "after-backup" || stage == "after-replace"));
+      assert(std::filesystem::exists(current) == (stage != "after-backup"));
+      if (stage == "after-replace") assert(readSource(current) == newGeneration);
+      if (std::filesystem::exists(backup)) assert(readSource(backup) == oldGeneration);
+      later::LaterReadingStore interrupted;
+      const bool committed = stage == "complete";
+      assert(interrupted.load(error));
+      assert(interrupted.generation() == (committed ? newGeneration : oldGeneration));
+      assert(interrupted.articles().size() == ((committed ? !oldEmpty : oldEmpty) ? 0u : 2u));
+      assert(readSource(current) == interrupted.generation() && !std::filesystem::exists(backup));
+      assert(readSource(previousArticle) == previousArticleContent);
+      std::filesystem::remove(temp);
+    }
+  }
+  writeSource(current, emptyGeneration);
+  writeSource(remoteIndex, originalIndex);
+  assert(store.sync(nullptr, error) && store.articles().size() == 2);
   const auto recovered = store.generation();
 
   // A successful UI reset preserves favorites and remains visible when settings cannot be saved.

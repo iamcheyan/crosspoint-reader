@@ -2,9 +2,10 @@
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
-#include <cstdlib>
-#include <cstddef>
 #include <HalStorage.h>
+
+#include <cstddef>
+#include <cstdlib>
 
 #include "LaterReadingCore.h"
 
@@ -12,7 +13,9 @@ namespace later {
 
 // Bound the filtered tree (including ArduinoJson's temporary strings), not just the input file.
 class ArticleAllocator final : public ArduinoJson::Allocator {
-  struct alignas(std::max_align_t) Header { size_t bytes; };
+  struct alignas(std::max_align_t) Header {
+    size_t bytes;
+  };
   size_t remaining_ = 32 * 1024;
 
  public:
@@ -39,7 +42,8 @@ class ArticleAllocator final : public ArduinoJson::Allocator {
 
 inline bool readArticleJson(const std::string& path, JsonDocument& doc, const JsonDocument& filter) {
   HalFile file;
-  if (filter.overflowed() || !Storage.openFileForRead("LATER", path, file) || file.size() > kMaxArticleBytes) return false;
+  if (filter.overflowed() || !Storage.openFileForRead("LATER", path, file) || file.size() > kMaxArticleBytes)
+    return false;
   struct Reader {
     HalFile& file;
     uint8_t buffer[256];

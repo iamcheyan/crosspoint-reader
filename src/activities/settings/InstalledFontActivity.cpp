@@ -29,7 +29,7 @@ const char* InstalledFontActivity::headerTitle() const { return tr(STR_INSTALLED
 void InstalledFontActivity::buildScreen(UiScreen& screen) {
   const auto& metrics = UITheme::getInstance().getMetrics();
   screen.setContentMarginFromScreen(fui::Insets{static_cast<int16_t>(metrics.topPadding + metrics.headerHeight), 0,
-                                               static_cast<int16_t>(metrics.buttonHintsHeight), 0});
+                                                static_cast<int16_t>(metrics.buttonHintsHeight), 0});
   screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
   fui::ListProps props;
   props.rowProvider = &InstalledFontActivity::provideRow;
@@ -77,11 +77,10 @@ void InstalledFontActivity::activateIndex(const int index) {
   const bool deletable = !family.loose && FontInstaller::isValidFamilyName(selectedName_);
   const char* options[] = {tr(STR_USE_FONT), tr(STR_DELETE), tr(STR_CANCEL)};
   if (!deletable) options[1] = options[2];
-  actions_.show(tr(STR_FONT_FAMILY), selectedName_, options, deletable ? 3 : 2, 0,
-                [this, deletable](const int option) {
-                  if (option == 0) useSelected();
-                  if (option == 1 && deletable) confirmDelete();
-                });
+  actions_.show(tr(STR_FONT_FAMILY), selectedName_, options, deletable ? 3 : 2, 0, [this, deletable](const int option) {
+    if (option == 0) useSelected();
+    if (option == 1 && deletable) confirmDelete();
+  });
   requestUpdate();
 }
 
@@ -101,7 +100,8 @@ void InstalledFontActivity::refresh() {
 
 void InstalledFontActivity::useSelected() {
   if (std::strlen(selectedName_) >= sizeof(SETTINGS.sdFontFamilyName) ||
-      !sdFontSystem.registry().findFamily(selectedName_)) return;
+      !sdFontSystem.registry().findFamily(selectedName_))
+    return;
   {
     RenderLock lock(*this);
     std::snprintf(SETTINGS.sdFontFamilyName, sizeof(SETTINGS.sdFontFamilyName), "%s", selectedName_);

@@ -22,16 +22,56 @@ class LaterReadingUi(unittest.TestCase):
     def test_local_entry_and_confirmed_sync_only(self):
         self.assertIn('LATER_READING.load(', method('onEnter'))
         self.assertIn('loadSucceeded = LATER_READING.load(error)', method('onEnter'))
+        self.assertIn('WIFI_STORE.loadFromFile()', method('onEnter'))
         self.assertIn('&& loadSucceeded)', method('onEnter'))
-        for name in ('onEnter', 'activateIndex', 'rebuildRows', 'showSettings', 'showCategories'):
+        for name in ('onEnter', 'rebuildRows'):
             self.assertNotRegex(method(name), r'WiFi|startSync|runSync|\.sync\(')
-        self.assertEqual(SOURCE.count('startSync('), 2)
-        actions = method('showSyncConfirmation')
-        self.assertIn('{tr(STR_NO), tr(STR_YES)}', actions)
-        self.assertIn('options, 2, 0', actions)
-        self.assertIn('if (choice == 1) startSync();', actions)
+        self.assertGreaterEqual(SOURCE.count('startSync('), 3)
+        self.assertNotIn('startSync()', method('onTabAction'))
+        self.assertIn('startSync();', method('handleButtons'))
+        self.assertIn('if (tab_ == 3)', method('activateIndex'))
+        self.assertIn('index == 4', method('activateIndex'))
         self.assertIn('WiFi.mode(WIFI_STA)', method('startSync'))
         self.assertIn('shutdownWifi()', method('runSync'))
+
+    def test_wifi_selection_exit_closes_sync_log(self):
+        start = method('startSync')
+        exit_handler = method('onExit')
+        self.assertIn('syncAwaitingWifi_ = true;', start)
+        self.assertLess(start.index('syncAwaitingWifi_ = false;'), start.index('if (result.isCancelled)'))
+        self.assertIn('if (syncAwaitingWifi_)', exit_handler)
+        self.assertIn('result=cancelled phase=wifi', exit_handler)
+        self.assertLess(exit_handler.index('syncAwaitingWifi_ = false;'), exit_handler.index('shutdownWifi();'))
+
+    def test_x3_home_routes_to_later_reading(self):
+        manager = (ROOT / 'src/activities/ActivityManager.cpp').read_text()
+        home = manager.split('void ActivityManager::goHome(', 1)[1]
+        x3_route, other_devices = home.split('if (initialMenuItem == HomeMenuItem::NONE', 1)
+        self.assertIn('if (gpio.deviceIsX3())', x3_route)
+        self.assertIn('goToLaterReading({}, cleanInitialRefresh)', x3_route)
+        self.assertIn('initialMenuItem == HomeMenuItem::OPDS_BROWSER', x3_route)
+        self.assertIn('goToBrowser();', x3_route)
+        self.assertIn('std::make_unique<HomeActivity>', other_devices)
+
+    def test_sync_page_shows_metadata_and_starts_without_confirmation(self):
+        grid = (ROOT / 'src/activities/later/LaterReadingGrid.cpp').read_text()
+        activity = (ROOT / 'src/activities/later/LaterReadingActivity.cpp').read_text()
+        text = (ROOT / 'src/later/LaterReadingText.h').read_text()
+        self.assertIn('later::UiText::Repository', grid)
+        self.assertIn('later::UiText::Ref', grid)
+        self.assertIn('WIFI_STORE.getLastConnectedSsid()', grid)
+        self.assertIn('later::UiText::SavedArticles', grid)
+        self.assertIn('later::UiText::CheckUpdates', grid)
+        self.assertIn('if (tab_ == 3)', activity)
+        self.assertIn('index == 4', activity)
+        self.assertNotIn('showSyncConfirmation', activity)
+        tab_action = activity.split('void LaterReadingActivity::onTabAction', 1)[1].split('void LaterReadingActivity::stepTab', 1)[0]
+        self.assertNotIn('startSync()', tab_action)
+        rows = method('rebuildRows')
+        self.assertIn('if (tab_ == 3)', rows)
+        self.assertIn('later::UiText::CheckUpdates', rows)
+        for label in ('"Repository"', '"対象リポジトリ"', '"目标仓库"', '"Check for updates"', '"检查更新"'):
+            self.assertIn(label, text)
 
     def test_only_articles_or_disabled_placeholder(self):
         rows = method('rebuildRows')
@@ -43,7 +83,7 @@ class LaterReadingUi(unittest.TestCase):
         self.assertIn('row.label = article.title.c_str()', rows)
         self.assertNotIn('FOOTER_COUNT', SOURCE)
         self.assertIn('openArticle(index, gpio.deviceIsX3())', method('activateIndex'))
-        self.assertIn('openArticle(ringPos() - 1, false)', method('onEnter'))
+        self.assertNotIn('openArticle(ringPos() - 1, false)', method('onEnter'))
         self.assertIn('listResume.recentId', method('prepareForSleep'))
         activate = method('openArticle')
         self.assertIn('>= visibleArticles_.size()', activate)
@@ -60,9 +100,9 @@ class LaterReadingUi(unittest.TestCase):
         self.assertIn('buildTabBar(screen)', method('buildScreen'))
         self.assertIn('syncTabListViewport', method('buildScreen'))
 
-    def test_resume_includes_filtered_article_until_filter_change(self):
+    def test_resume_includes_filtered_article(self):
         self.assertIn('resumeArticleId_', method('rebuildRows'))
-        self.assertIn('resumeArticleId_.clear()', method('applySetting'))
+        self.assertIn('resumeArticleId_.clear()', method('runSync'))
 
     def test_home_is_not_reader_back(self):
         reader = ROOT / 'src/activities/reader'
@@ -80,7 +120,7 @@ class LaterReadingUi(unittest.TestCase):
     def test_reader_switch_uses_prepared_path_without_regeneration(self):
         detail = (ROOT / 'src/activities/later/LaterArticleActivity.cpp').read_text()
         prepared = detail.split('LaterArticleActivity::openPreparedView(', 1)[1].split('\n}', 1)[0]
-        self.assertIn('openPreparedView(std::get<FilePathResult>(result.data).path)', prepared)
+        self.assertIn('openPreparedView(next.path, next.recoveryPath, next.recoveryEnglish, false, false, next.recoveryRuby)', prepared)
         self.assertIn('Unable to allocate reader for article view', prepared)
         self.assertIn('message_ = later::uiText(later::UiText::EpubFailed)', prepared)
         self.assertIn('requestUpdate()', prepared)
@@ -96,7 +136,7 @@ class LaterReadingUi(unittest.TestCase):
         self.assertIn('stepTab(-1)', method('handleCustomInput'))
         self.assertIn('stepTab(1)', method('handleCustomInput'))
         self.assertIn('if (!gpio.deviceIsX3())\n      finish();', method('handleButtons'))
-        self.assertIn('if (popup_.handleInput', method('handleCustomInput'))
+        self.assertNotIn('popup_', SOURCE)
         self.assertIn('int tabCount() const override { return 5; }',
                       (ROOT / 'src/activities/later/LaterReadingActivity.h').read_text())
         self.assertIn('onGoHome();', method('onTabAction'))
@@ -141,8 +181,9 @@ class LaterReadingUi(unittest.TestCase):
         actions = method('runLongPressAction')
         self.assertIn('onTabAction(2)', actions)
         self.assertIn('case CrossPointSettings::X3_LR_LONG_PRESS_SYNC:', actions)
-        self.assertIn('if (tab_ != 3) onTabAction(3);', actions)
-        self.assertIn('showSyncConfirmation()', actions)
+        self.assertIn('if (tab_ != 3)', actions)
+        self.assertIn('onTabAction(3);', actions)
+        self.assertIn('startSync();', actions)
         self.assertIn('onTabAction(4)', actions)
         self.assertIn('moveRingTo(1)', actions)
 
@@ -183,12 +224,15 @@ class LaterReadingUi(unittest.TestCase):
         for vector in ('rows_', 'subtitles_', 'visibleArticles_'):
             self.assertLess(sync.index('.swap(' + vector + ')'), sync.index('LATER_READING.sync('))
 
-    def test_pickers(self):
-        self.assertIn('setRubyEnabled', method('showSettings'))
-        self.assertIn('setFilter', method('showSettings'))
-        self.assertIn('setSelectedCategory', method('showCategories'))
-        self.assertIn('popup_.handleInput', method('handleCustomInput'))
-        self.assertIn('popup_.processRender', method('render'))
+    def test_memory_cleanup_contracts(self):
+        open_article = method('openArticle')
+        for vector in ('rows_', 'subtitles_', 'visibleArticles_'):
+            self.assertIn('.swap(' + vector + ')', open_article)
+        sync = method('runSync')
+        self.assertIn('CatalogValidation', sync)
+        self.assertGreaterEqual(sync.count('shutdownWifi()'), 2)
+        back = method('handleButtons')
+        self.assertIn('if (ringPos() != 0) {\n      moveRingTo(0);\n      return true;\n    }', back)
 
 
 if __name__ == '__main__':

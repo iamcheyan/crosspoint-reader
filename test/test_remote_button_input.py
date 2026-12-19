@@ -44,6 +44,7 @@ struct HalGPIO {
   unsigned long getPowerButtonHeldTime() const { return powerHeldMs; }
   bool wasCapacitivePagePressed() const { return false; }
   bool hasHomeKey() const { return false; }
+  bool deviceIsX3() const { return false; }
   bool wasHomeKeyTapped() const { return false; }
   bool wasHomeKeyLongPressed() const { return false; }
   bool wasHomeKeyPressed() const { return false; }
@@ -84,6 +85,7 @@ struct HalHaptics {
 bool MappedInputManager::mapButton(Button b, bool (HalGPIO::*fn)(uint8_t) const) const {
   return (gpio.*fn)(static_cast<uint8_t>(b));
 }
+bool MappedInputManager::x3ReplayTargets(Button b) const { return b == Button::Back; }
 bool MappedInputManager::wasBottomEdgeUpSwipe() const { return false; }
 bool MappedInputManager::wasBackGesture() const { return false; }
 MappedInputManager::SwipeDir MappedInputManager::wasSwipe(int*, int*) const { return SwipeDir::None; }

@@ -125,7 +125,7 @@ void FontDownloadActivity::onExit() {
   Activity::onExit();
   preview_.reset();
 
-  if (!autoFamilyName_.empty() && fontsSuspended_) {
+  if (fontsSuspended_ && (!autoFamilyName_.empty() || WiFi.getMode() == WIFI_MODE_NULL)) {
     // ActivityManager calls onExit with the render lock already held.
     sdFontSystem.ensureLoaded(renderer);
     sdFontSystem.applyUiFont(renderer, SETTINGS.uiFontFamilyName);
@@ -172,9 +172,11 @@ void FontDownloadActivity::onWifiSelectionComplete(const bool success) {
       RenderLock lock(*this);
       state_ = ERROR;
     }
+    requestUpdate();
     return;
   }
 
+  manifestAvailable_ = true;
   if (autoFamilyName_.empty()) openInitialGroup();
 
   if (!autoFamilyName_.empty()) {
@@ -195,6 +197,32 @@ void FontDownloadActivity::onWifiSelectionComplete(const bool success) {
         currentFileTotal_ = family.fileCount;
       }
       downloadFamily(family);
+      if (state_ == ERROR && fontFilesNeedCheck_) {
+        clearManifest();
+        restoreFontsAfterAutoFailure();
+        requestUpdate();
+        return;
+      }
+      if (goHomeRequested_) {
+        {
+          RenderLock lock(*this);
+          state_ = LOADING_MANIFEST;
+          clearManifest();
+        }
+        restoreFontsAfterAutoFailure();
+        onGoHome();
+        return;
+      }
+      if (cancelRequested_) {
+        {
+          RenderLock lock(*this);
+          state_ = LOADING_MANIFEST;
+          clearManifest();
+        }
+        restoreFontsAfterAutoFailure();
+        finish();
+        return;
+      }
       if (state_ == COMPLETE) {
         const auto* installedAfter = sdFontSystem.registry().findFamily(autoFamilyName_);
         const bool fullReaderFontReady = cjk_font_policy::hasCompleteReaderSizes(
@@ -203,23 +231,40 @@ void FontDownloadActivity::onWifiSelectionComplete(const bool success) {
         clearManifest();
         if (!fullReaderFontReady) {
           restoreFontsAfterAutoFailure();
-          RenderLock lock(*this);
-          state_ = ERROR;
-          errorMessage_ = "Installed family is missing required reader sizes";
+          {
+            RenderLock lock(*this);
+            state_ = ERROR;
+            fontFilesNeedCheck_ = true;
+            errorMessage_ = tr(STR_AUTO_FONT_INCOMPLETE_HINT);
+          }
+          requestUpdate();
           return;
         }
         selectAutoFamilyForReading();
         finish();
       } else {
+        {
+          RenderLock lock(*this);
+          state_ = LOADING_MANIFEST;
+          clearManifest();
+        }
         restoreFontsAfterAutoFailure();
+        {
+          RenderLock lock(*this);
+          state_ = ERROR;
+        }
+        requestUpdate();
       }
       return;
     }
     downloadingFamilyIndex_ = -1;
     restoreFontsAfterAutoFailure();
-    RenderLock lock(*this);
-    state_ = ERROR;
-    errorMessage_ = "Font family is missing from the manifest";
+    {
+      RenderLock lock(*this);
+      state_ = ERROR;
+      errorMessage_ = "Font family is missing from the manifest";
+    }
+    requestUpdate();
     return;
   }
 }
@@ -601,12 +646,38 @@ bool FontDownloadActivity::parseManifest(HalFile& manifestFile) {
 
 // --- Download ---
 
+bool FontDownloadActivity::pollTransferInput() {
+  mappedInput.update(true);
+  x3TransferShortTap_ |= mappedInput.wasX3FirstKeyReleased();
+  if (mappedInput.isPressed(MappedInputManager::Button::Back) ||
+      mappedInput.wasPressed(MappedInputManager::Button::Back) || x3TransferShortTap_) {
+    cancelRequested_ = true;
+  }
+  if (mappedInput.wasHomeGesture() || mappedInput.consumeX3HomeLongPress()) {
+    cancelRequested_ = true;
+    goHomeRequested_ = true;
+  }
+  return cancelRequested_;
+}
+
+void FontDownloadActivity::restoreSuspendedFonts() {
+  if (!fontsSuspended_) return;
+  RenderLock lock(*this);
+  sdFontSystem.ensureLoaded(renderer);
+  sdFontSystem.applyUiFont(renderer, SETTINGS.uiFontFamilyName);
+  fontsSuspended_ = false;
+}
+
 void FontDownloadActivity::downloadAll() {
   cancelRequested_ = false;
   for (const int familyIndex : filteredIndices_) {
     if (families_[familyIndex].installed || families_[familyIndex].fileCount == 0) continue;
+    const bool wasSuspended = fontsSuspended_;
     downloadFamily(families_[familyIndex]);
-    if (state_ == ERROR || cancelRequested_) return;
+    if (state_ == ERROR || cancelRequested_) {
+      if (!wasSuspended) restoreSuspendedFonts();
+      return;
+    }
   }
 
   {
@@ -792,13 +863,8 @@ void FontDownloadActivity::selectAutoFamilyForReading() {
   sdFontSystem.ensureLoaded(renderer);
 }
 
-void FontDownloadActivity::downloadFamily(ManifestFamily& family, const bool preserveExistingFiles) {
-  if (preserveExistingFiles) {
-    RenderLock lock(*this);
-    state_ = ERROR;
-    errorMessage_ = tr(STR_FONT_FAMILY_EXISTS_DELETE_FIRST);
-    return;
-  }
+void FontDownloadActivity::downloadFamily(ManifestFamily& family) {
+  fontFilesNeedCheck_ = false;
   {
     RenderLock lock(*this);
     state_ = DOWNLOADING;
@@ -807,6 +873,7 @@ void FontDownloadActivity::downloadFamily(ManifestFamily& family, const bool pre
     fileTotal_ = 0;
     cancelRequested_ = false;
     goHomeRequested_ = false;
+    x3TransferShortTap_ = false;
   }
   requestUpdateAndWait();
 
@@ -836,6 +903,7 @@ void FontDownloadActivity::downloadFamily(ManifestFamily& family, const bool pre
   if (createResult != FontInstaller::Error::OK) {
     RenderLock lock(*this);
     state_ = ERROR;
+    autoFamilyConflict_ = !autoFamilyName_.empty() && createResult == FontInstaller::Error::FAMILY_EXISTS;
     errorMessage_ = createResult == FontInstaller::Error::FAMILY_EXISTS ? tr(STR_FONT_FAMILY_EXISTS_DELETE_FIRST)
                                                                         : tr(STR_FONT_DIRECTORY_CREATE_FAILED);
     return;
@@ -855,69 +923,32 @@ void FontDownloadActivity::downloadFamily(ManifestFamily& family, const bool pre
 
     char destPath[256];
     snprintf(destPath, sizeof(destPath), "%s/%s", familyDir, str(file.name));
-    char stagingPath[144];
-    snprintf(stagingPath, sizeof(stagingPath), "%s.download", destPath);
-    char backupPath[160];
-    snprintf(backupPath, sizeof(backupPath), "%s.backup", destPath);
-    const char* downloadPath = preserveExistingFiles ? stagingPath : destPath;
-    if (preserveExistingFiles && !Storage.exists(destPath) && Storage.exists(backupPath) &&
-        !Storage.rename(backupPath, destPath)) {
-      RenderLock lock(*this);
-      state_ = ERROR;
-      errorMessage_ = std::string("Failed to restore existing font: ") + str(file.name);
-      return;
-    }
-    const auto cleanupFailedFile = [&]() {
-      if (preserveExistingFiles) {
-        Storage.remove(downloadPath);
-        sdFontSystem.refreshRegistry();
-        family.installed = fontInstaller_.isFamilyInstalled(str(family.name));
-      } else {
-        for (uint32_t j = 0; j < createdFiles; ++j) {
-          char createdPath[256];
-          snprintf(createdPath, sizeof(createdPath), "%s/%s", familyDir, str(files_[family.fileStart + j].name));
-          Storage.remove(createdPath);
-        }
-        // Remove only the empty directory created by this attempt; never recurse.
-        Storage.rmdir(familyDir);
-        family.installed = false;
-      }
-      if (!preserveExistingFiles) family.hasUpdate = false;
-    };
-
-    if (preserveExistingFiles) {
-      uint32_t existingCrc = 0;
-      HalFile existing;
-      const bool opened = Storage.openFileForRead("FONT", destPath, existing);
-      bool existingMatches = false;
-      if (opened) {
-        existingMatches = existing.fileSize() == file.size;
-        existing.close();
-      }
-      if (existingMatches) {
-        existingMatches = computeFileCrc32(destPath, existingCrc, file.size) && existingCrc == file.crc32 &&
-                          (license || fontInstaller_.validateCpfontFile(destPath));
-      }
-      if (existingMatches) {
-        Storage.remove(backupPath);
-        currentFileIndex_++;
-        continue;
-      }
-      if (Storage.exists(backupPath)) {
-        if (!Storage.remove(destPath) || !Storage.rename(backupPath, destPath)) {
-          RenderLock lock(*this);
-          state_ = ERROR;
-          errorMessage_ = std::string("Failed to restore existing font: ") + str(file.name);
-          return;
-        }
-      }
-      Storage.remove(stagingPath);
-    }
-
+    const char* downloadPath = destPath;
     char partPath[264];
     snprintf(partPath, sizeof(partPath), "%s.part", destPath);
+    const auto cleanupFailedFile = [&](const bool transferStarted) {
+      bool cleaned = true;
+      for (uint32_t j = 0; j < createdFiles; ++j) {
+        char createdPath[256];
+        snprintf(createdPath, sizeof(createdPath), "%s/%s", familyDir, str(files_[family.fileStart + j].name));
+        if (Storage.exists(createdPath) && !Storage.remove(createdPath)) cleaned = false;
+      }
+      if (transferStarted && Storage.exists(partPath) && !Storage.remove(partPath)) cleaned = false;
+      // Never recurse: unexpected files must be kept for the user to inspect.
+      if (!Storage.rmdir(familyDir)) cleaned = false;
+      family.installed = false;
+      family.hasUpdate = false;
+      if (!cleaned) {
+        RenderLock lock(*this);
+        fontFilesNeedCheck_ = true;
+        state_ = ERROR;
+        errorMessage_ = tr(STR_AUTO_FONT_CLEANUP_HINT);
+      }
+      return cleaned;
+    };
+
     if (Storage.exists(destPath) || Storage.exists(partPath)) {
-      cleanupFailedFile();
+      if (!cleanupFailedFile(false)) return;
       RenderLock lock(*this);
       state_ = ERROR;
       errorMessage_ = tr(STR_FONT_FILE_EXISTS_DELETE_FIRST);
@@ -925,21 +956,14 @@ void FontDownloadActivity::downloadFamily(ManifestFamily& family, const bool pre
     }
     downloadUrl_.assign(baseUrl_).append(str(file.name));
 
+    mappedInput.beginX3TransferInput();
     auto result = HttpDownloader::downloadToFile(
         downloadUrl_, downloadPath,
         [this](size_t downloaded, size_t total) {
-          fileProgress_ = downloaded;
-          fileTotal_ = total;
-          mappedInput.update(true);
-          if (mappedInput.isPressed(MappedInputManager::Button::Back) ||
-              mappedInput.wasPressed(MappedInputManager::Button::Back)) {
-            cancelRequested_ = true;
-          }
-          // Home cancels immediately; other configured actions are deferred to
-          // the next main-loop pass by the transfer input pump.
-          if (mappedInput.wasHomeGesture()) {
-            cancelRequested_ = true;
-            goHomeRequested_ = true;
+          {
+            RenderLock lock(*this);
+            fileProgress_ = downloaded;
+            fileTotal_ = total;
           }
           // Progress arrives on every chunk, and each fast repaint drives the
           // screen's black pixels again; repaint at most every 5 s.
@@ -952,30 +976,23 @@ void FontDownloadActivity::downloadFamily(ManifestFamily& family, const bool pre
         // HTTP: the CRC check below (manifest fetched over TLS) covers
         // integrity, and skipping the second TLS session keeps the C3 heap out
         // of MEMORY_E territory.
-        &cancelRequested_, "", "", /*headers=*/{}, /*downgradeRedirectsToHttp=*/true, file.size);
+        &cancelRequested_, "", "", /*headers=*/{}, /*downgradeRedirectsToHttp=*/true, file.size,
+        [this]() { return pollTransferInput(); });
+    mappedInput.endX3TransferInput();
 
     if (result == HttpDownloader::ABORTED) {
-      cleanupFailedFile();
-      if (goHomeRequested_) {
-        clearManifest();
-        onGoHome();
-        return;
-      }
-      if (preserveExistingFiles) {
-        clearManifest();
-        finish();
-        return;
-      }
+      if (!cleanupFailedFile(true)) return;
+      if (goHomeRequested_) return;
       {
         RenderLock lock(*this);
-        state_ = FAMILY_LIST;
+        state_ = autoFamilyName_.empty() ? FAMILY_LIST : LOADING_MANIFEST;
       }
       return;
     }
 
     if (result != HttpDownloader::OK) {
       LOG_ERR("FONT", "Download failed: %s (%d)", str(file.name), result);
-      cleanupFailedFile();
+      if (!cleanupFailedFile(true)) return;
       RenderLock lock(*this);
       state_ = ERROR;
       errorMessage_ = std::string("Download failed: ") + str(file.name);
@@ -986,7 +1003,7 @@ void FontDownloadActivity::downloadFamily(ManifestFamily& family, const bool pre
     uint32_t actualCrc = 0;
     if (!computeFileCrc32(downloadPath, actualCrc, file.size)) {
       LOG_ERR("FONT", "Failed to open file for CRC check: %s", downloadPath);
-      cleanupFailedFile();
+      if (!cleanupFailedFile(true)) return;
       RenderLock lock(*this);
       state_ = ERROR;
       errorMessage_ = std::string("Failed to compute checksum: ") + str(file.name);
@@ -994,7 +1011,7 @@ void FontDownloadActivity::downloadFamily(ManifestFamily& family, const bool pre
     }
     if (actualCrc != file.crc32) {
       LOG_ERR("FONT", "CRC32 mismatch for %s: got %08x expected %08x", str(file.name), actualCrc, file.crc32);
-      cleanupFailedFile();
+      if (!cleanupFailedFile(true)) return;
       RenderLock lock(*this);
       state_ = ERROR;
       errorMessage_ = std::string("Checksum mismatch: ") + str(file.name);
@@ -1004,32 +1021,11 @@ void FontDownloadActivity::downloadFamily(ManifestFamily& family, const bool pre
 
     if (!license && !fontInstaller_.validateCpfontFile(downloadPath)) {
       LOG_ERR("FONT", "Invalid .cpfont: %s", downloadPath);
-      cleanupFailedFile();
+      if (!cleanupFailedFile(true)) return;
       RenderLock lock(*this);
       state_ = ERROR;
       errorMessage_ = std::string("Invalid font file: ") + str(file.name);
       return;
-    }
-    if (preserveExistingFiles) {
-      const bool hadDestination = Storage.exists(destPath);
-      if (hadDestination && !Storage.rename(destPath, backupPath)) {
-        if (Storage.exists(destPath)) Storage.remove(stagingPath);
-        RenderLock lock(*this);
-        state_ = ERROR;
-        errorMessage_ = std::string("Failed to preserve existing font: ") + str(file.name);
-        return;
-      }
-      if (!Storage.replaceFile(downloadPath, destPath)) {
-        const bool restored = !hadDestination || Storage.rename(backupPath, destPath);
-        if (restored) Storage.remove(stagingPath);
-        sdFontSystem.refreshRegistry();
-        family.installed = fontInstaller_.isFamilyInstalled(str(family.name));
-        RenderLock lock(*this);
-        state_ = ERROR;
-        errorMessage_ = std::string("Failed to install font file: ") + str(file.name);
-        return;
-      }
-      if (hadDestination) Storage.remove(backupPath);
     }
     currentFileIndex_++;
   }
@@ -1163,11 +1159,22 @@ void FontDownloadActivity::activateSelected() {
       currentFileIndex_ = 0;
       currentFileTotal_ = family.fileCount;
       pendingUseFamily_ = familyIndex;
+      const bool wasSuspended = fontsSuspended_;
       downloadFamily(family);
+      if ((state_ == ERROR || cancelRequested_) && !wasSuspended) restoreSuspendedFonts();
     } else {
       showFontActions(familyIndex);
       return;
     }
+  }
+  if (goHomeRequested_ && !(state_ == ERROR && fontFilesNeedCheck_)) {
+    {
+      RenderLock lock(*this);
+      state_ = LOADING_MANIFEST;
+      clearManifest();
+    }
+    onGoHome();
+    return;
   }
   requestUpdateAndWait();
 }
@@ -1239,6 +1246,7 @@ void FontDownloadActivity::loadPreview() {
   }
   cancelRequested_ = false;
   goHomeRequested_ = false;
+  x3TransferShortTap_ = false;
   setStatus(PreviewStatus::Loading);
   requestUpdateAndWait();
   if (auto* fcm = renderer.getFontCacheManager()) {
@@ -1251,27 +1259,18 @@ void FontDownloadActivity::loadPreview() {
     return;
   }
   downloadUrl_.assign(baseUrl_).append(str(family.preview.name));
-  const auto result = HttpDownloader::downloadToFile(
-      downloadUrl_, previewPath_,
-      [this](size_t, size_t) {
-        mappedInput.update(true);
-        if (mappedInput.isPressed(MappedInputManager::Button::Back) ||
-            mappedInput.wasPressed(MappedInputManager::Button::Back)) {
-          cancelRequested_ = true;
-        }
-        if (mappedInput.wasHomeGesture()) {
-          cancelRequested_ = true;
-          goHomeRequested_ = true;
-        }
-      },
-      &cancelRequested_, "", "", {}, /*downgradeRedirectsToHttp=*/true, family.preview.size);
+  mappedInput.beginX3TransferInput();
+  const auto result = HttpDownloader::downloadToFile(downloadUrl_, previewPath_, nullptr, &cancelRequested_, "", "", {},
+                                                     /*downgradeRedirectsToHttp=*/true, family.preview.size,
+                                                     [this]() { return pollTransferInput(); });
+  mappedInput.endX3TransferInput();
   const bool valid = result == HttpDownloader::OK && computeFileCrc32(previewPath_, crc, family.preview.size) &&
                      crc == family.preview.crc32;
   if (!valid) Storage.remove(previewPath_);
   setStatus(valid ? PreviewStatus::Ready : PreviewStatus::Unavailable);
   if (goHomeRequested_) {
     onGoHome();
-  } else if (cancelRequested_) {
+  } else if (cancelRequested_ && !x3TransferShortTap_) {
     onBackButton();
   }
 }
@@ -1399,7 +1398,7 @@ bool FontDownloadActivity::handleCustomInput() {
     }
   } else if (state_ == ERROR) {
     if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
-      if (!autoFamilyName_.empty()) {
+      if (!autoFamilyName_.empty() || !manifestAvailable_) {
         clearManifest();
         finish();
         return true;
@@ -1413,7 +1412,7 @@ bool FontDownloadActivity::handleCustomInput() {
       int x = 0;
       int y = 0;
       if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) || mappedInput.wasScreenTapped(x, y)) {
-        if (!autoFamilyName_.empty()) {
+        if (!autoFamilyName_.empty() || !manifestAvailable_) {
           clearManifest();
           finish();
         } else {
@@ -1535,10 +1534,30 @@ void FontDownloadActivity::render(RenderLock&& lock) {
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), pendingUseFamily_ >= 0 ? tr(STR_USE_FONT) : "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   } else if (state_ == ERROR) {
-    renderer.drawCenteredText(UI_10_FONT_ID, centerY - lineHeight, tr(STR_FONT_INSTALL_FAILED), true,
-                              EpdFontFamily::BOLD);
-    if (!errorMessage_.empty()) {
-      renderer.drawCenteredText(UI_10_FONT_ID, centerY + metrics.verticalSpacing, errorMessage_.c_str());
+    if (autoFamilyConflict_) {
+      const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+      const int top = std::max(safe.y, metrics.topPadding + metrics.headerHeight);
+      const Rect bounds{safe.x + metrics.contentSidePadding, top,
+                        std::max(0, safe.width - 2 * metrics.contentSidePadding),
+                        std::max(0, safe.y + safe.height - top)};
+      const std::string message = std::string(tr(STR_AUTO_FONT_CONFLICT_HINT)) + " " + autoFamilyName_;
+      UITheme::drawCenteredWrappedText(renderer, bounds, UI_10_FONT_ID, message.c_str(), 10, true,
+                                       EpdFontFamily::REGULAR, UITheme::TextVerticalAlignment::CENTER);
+    } else if (fontFilesNeedCheck_) {
+      const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+      const int top = std::max(safe.y, metrics.topPadding + metrics.headerHeight);
+      const Rect bounds{safe.x + metrics.contentSidePadding, top,
+                        std::max(0, safe.width - 2 * metrics.contentSidePadding),
+                        std::max(0, safe.y + safe.height - top)};
+      const std::string message = errorMessage_ + " " + autoFamilyName_;
+      UITheme::drawCenteredWrappedText(renderer, bounds, UI_10_FONT_ID, message.c_str(), 10, true,
+                                       EpdFontFamily::REGULAR, UITheme::TextVerticalAlignment::CENTER);
+    } else {
+      renderer.drawCenteredText(UI_10_FONT_ID, centerY - lineHeight, tr(STR_FONT_INSTALL_FAILED), true,
+                                EpdFontFamily::BOLD);
+      if (!errorMessage_.empty()) {
+        renderer.drawCenteredText(UI_10_FONT_ID, centerY + metrics.verticalSpacing, errorMessage_.c_str());
+      }
     }
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_BACK), "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);

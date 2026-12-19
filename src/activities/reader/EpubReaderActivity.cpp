@@ -63,6 +63,7 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "later/LaterReadingEpub.h"
+#include "later/LaterReadingProgress.h"
 #include "later/LaterReadingStore.h"
 #include "later/LaterReadingText.h"
 #include "sync/SyncEngine.h"
@@ -280,6 +281,23 @@ static bool isLaterTranslation(const std::string& path) {
           path.ends_with("-translation-en.epub"));
 }
 
+static bool isLaterVocabulary(const std::string& path) {
+  return !later::progressDir(path).empty() &&
+         (path.ends_with("-vocabulary-zh-Hans.epub") || path.ends_with("-vocabulary-ja.epub") ||
+          path.ends_with("-vocabulary-en.epub"));
+}
+
+static bool isLaterGrammar(const std::string& path) {
+  return !later::progressDir(path).empty() &&
+         (path.ends_with("-grammar-zh-Hans.epub") || path.ends_with("-grammar-ja.epub") ||
+          path.ends_with("-grammar-en.epub"));
+}
+
+static bool laterViewNeedsLanguage(const std::string& path, bool english) {
+  if (!isLaterTranslation(path) && !isLaterVocabulary(path) && !isLaterGrammar(path)) return false;
+  return !path.ends_with(english ? "-en.epub" : "-zh-Hans.epub");
+}
+
 bool EpubReaderActivity::loadBook() {
   if (!later::upgradeArticleCache(bookPath)) return false;
   auto loadedEpub = makeUniqueNoThrow<Epub>(bookPath, "/.crosspoint");
@@ -392,6 +410,11 @@ int EpubReaderActivity::bookPercentFor(const ChapterPosition& position) const {
   return static_cast<int>(std::clamp(fraction, 0.0f, 1.0f) * 100.0f + 0.5f);
 }
 
+void EpubReaderActivity::showMenuMemoryFailure() {
+  menuMemoryFailure.store(true, std::memory_order_release);
+  requestUpdate();
+}
+
 void EpubReaderActivity::openReaderMenu() {
   pendingManualTurn = 0;
   if (usesToolbarMenu()) {
@@ -403,7 +426,12 @@ void EpubReaderActivity::openReaderMenu() {
     focusedTool = 0;
     panelHoldJumped = false;
     panelCursorShown = !mappedInput.hasTouch();
-    if (!toolbarUi) toolbarUi = std::make_unique<ReaderToolbarUi>(renderer);
+    if (!toolbarUi) toolbarUi = makeUniqueNoThrow<ReaderToolbarUi>(renderer);
+    if (!toolbarUi) {
+      overlay = Overlay::None;
+      showMenuMemoryFailure();
+      return;
+    }
     toolbarUi->begin();
     discardOverlayPage();
     requestUpdate();
@@ -413,25 +441,36 @@ void EpubReaderActivity::openReaderMenu() {
   // pagination buffers; chapterPosition() covers that with the cached position.
   const ChapterPosition position = chapterPosition();
   const int bookProgressPercent = bookPercentFor(position);
+  auto menuActivity = makeUniqueNoThrow<EpubReaderMenuActivity>(
+      renderer, mappedInput, epub->getTitle(), position.displayPage(), position.totalPages, bookProgressPercent,
+      SETTINGS.orientation, !currentPageFootnotes.empty(), !cachedBookmarks.empty(), CLIPPINGS.hasClippings(),
+      selectedMenuAction, isLaterBody(epub->getPath()), epub->getPath().ends_with("-body-ruby.epub"),
+      isLaterTranslation(epub->getPath()), isLaterVocabulary(epub->getPath()), isLaterGrammar(epub->getPath()),
+      std::string(later::parseArticlePath(epub->getPath()).id));
+  if (!menuActivity) {
+    showMenuMemoryFailure();
+    return;
+  }
+  startActivityForResult(std::move(menuActivity), [this](const ActivityResult& result) {
+    const auto& menu = std::get<MenuResult>(result.data);
 
-  startActivityForResult(
-      std::make_unique<EpubReaderMenuActivity>(
-          renderer, mappedInput, epub->getTitle(), position.displayPage(), position.totalPages, bookProgressPercent,
-          SETTINGS.orientation, !currentPageFootnotes.empty(), !cachedBookmarks.empty(), CLIPPINGS.hasClippings(),
-          selectedMenuAction, isLaterBody(epub->getPath()), epub->getPath().ends_with("-body-ruby.epub"),
-          isLaterTranslation(epub->getPath())),
-      [this](const ActivityResult& result) {
-        const auto& menu = std::get<MenuResult>(result.data);
+    if (SETTINGS.orientation != menu.orientation) {
+      applyOrientation(menu.orientation);
+    }
 
-        if (SETTINGS.orientation != menu.orientation) {
-          applyOrientation(menu.orientation);
-        }
-
-        toggleAutoPageTurn(menu.pageTurnOption);
-        if (!result.isCancelled) {
-          onReaderMenuConfirm(static_cast<EpubReaderMenuActivity::MenuAction>(menu.action));
-        }
-      });
+    toggleAutoPageTurn(menu.pageTurnOption);
+    bool reloadLanguage = false;
+    if (menu.laterLanguageSelected) {
+      RenderLock lock;
+      reloadLanguage =
+          laterViewNeedsLanguage(epub->getPath(), std::string(LATER_READING.translationLanguage()) == "en");
+    }
+    if (reloadLanguage) {
+      reloadLaterLanguageView(menu.previousLaterEnglish);
+    } else if (!result.isCancelled) {
+      onReaderMenuConfirm(static_cast<EpubReaderMenuActivity::MenuAction>(menu.action));
+    }
+  });
 }
 
 // Runs on the render task, under its lock, right before every chapter build. The page turner's
@@ -809,6 +848,17 @@ void EpubReaderActivity::openClippings() {
 }
 
 void EpubReaderActivity::loop() {
+  if (menuMemoryFailure.load(std::memory_order_acquire)) {
+    using Button = MappedInputManager::Button;
+    if (mappedInput.wasReleased(Button::Back)) {
+      menuMemoryFailure.store(false, std::memory_order_release);
+      leaveReader();
+    } else if (mappedInput.wasReleased(Button::Confirm) || mappedInput.wasScreenTouchReleased()) {
+      menuMemoryFailure.store(false, std::memory_order_release);
+      requestUpdate();
+    }
+    return;
+  }
   if (loadFailurePopup.isActive()) {
     loadFailurePopup.handleInput(mappedInput, [this] { requestUpdate(); });
     return;
@@ -1084,7 +1134,7 @@ void EpubReaderActivity::loop() {
   }
 
   if (footnoteDepth > 0 && mappedInput.wasReleased(MappedInputManager::Button::Back) &&
-      mappedInput.getHeldTime() < ReaderUtils::GO_BACK_OR_HOME_MS) {
+      mappedInput.getHeldTime(MappedInputManager::Button::Back) < ReaderUtils::GO_BACK_OR_HOME_MS) {
     restoreSavedPosition();
     return;
   }
@@ -1172,7 +1222,8 @@ void EpubReaderActivity::loop() {
     return;
   }
 
-  const unsigned long heldMs = (touch.prev || touch.next) ? touch.heldMs : mappedInput.getHeldTime();
+  const unsigned long heldMs =
+      (touch.prev || touch.next) ? touch.heldMs : ReaderUtils::pageTurnHeldTime(mappedInput, prevTriggered);
   const bool longPress = !fromTilt && heldMs >= ReaderUtils::SKIP_HOLD_MS;
   if (longPress && SETTINGS.longPressButtonBehavior == SETTINGS.CHAPTER_SKIP) {
     const bool succeeded = skipPages(nextTriggered ? 1 : -1);
@@ -1308,7 +1359,18 @@ int EpubReaderActivity::currentTocIndex() const {
   return std::max(0, cachedSection.getTocIndexForPage(nextPageNumber));
 }
 
-void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction action) {
+void EpubReaderActivity::reloadLaterLanguageView(int8_t previousEnglish) {
+  using MA = EpubReaderMenuActivity::MenuAction;
+  const auto& path = epub->getPath();
+  if (isLaterTranslation(path))
+    onReaderMenuConfirm(MA::OPEN_LATER_TRANSLATION, previousEnglish);
+  else if (isLaterVocabulary(path))
+    onReaderMenuConfirm(MA::OPEN_LATER_VOCABULARY, previousEnglish);
+  else if (isLaterGrammar(path))
+    onReaderMenuConfirm(MA::OPEN_LATER_GRAMMAR, previousEnglish);
+}
+
+void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction action, const int8_t previousEnglish) {
   auto progressChangeResultHandler = [this](const ActivityResult& result) {
     loadCachedBookmarks();
     if (result.isCancelled) {
@@ -1321,15 +1383,25 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
   };
 
   switch (action) {
+    case EpubReaderMenuActivity::MenuAction::TOGGLE_LATER_FAVORITE:
+      break;
     case EpubReaderMenuActivity::MenuAction::TOGGLE_LATER_RUBY: {
       const std::string path = epub->getPath();
       auto showFailure = [this] {
         const char* options[] = {I18N.get(StrId::STR_OK_BUTTON)};
-        loadFailurePopup.showMessage("", later::uiText(later::UiText::RubyFailed), options, 1, 0,
-                                     [this](int) { requestUpdate(); });
+        {
+          RenderLock lock;
+          loadFailurePopup.showMessage("", later::uiText(later::UiText::RubyFailed), options, 1, 0,
+                                       [this](int) { requestUpdate(); });
+        }
         requestUpdate();
       };
-      if (!isLaterBody(path) || !section) {
+      bool ready;
+      {
+        RenderLock lock;
+        ready = static_cast<bool>(section);
+      }
+      if (!isLaterBody(path) || !ready) {
         showFailure();
         break;
       }
@@ -1345,51 +1417,87 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
         showFailure();
         break;
       }
+      bool saved;
       {
         RenderLock lock;
-        if (!section || !saveProgress(currentSpineIndex, section->currentPage, section->estimatedTotalPages()) ||
-            !LATER_READING.setRubyEnabled(showRuby)) {
-          showFailure();
-          LOG_ERR("LATER", "Could not save shared position or furigana setting");
-          break;
-        }
+        saved = section && saveProgress(currentSpineIndex, section->currentPage, section->estimatedTotalPages()) &&
+                LATER_READING.setRubyEnabled(showRuby);
+      }
+      if (!saved) {
+        showFailure();
+        LOG_ERR("LATER", "Could not save shared position or furigana setting");
+        break;
       }
       if (returnToArticle) {
-        setResult(FilePathResult{target});
+        setResult(FilePathResult{target, path, -1, static_cast<int8_t>(!showRuby)});
         finish();
-      } else {
-        activityManager.goToReader(target);
+      } else if (!activityManager.switchStandaloneArticle(target, path, -1, static_cast<int8_t>(!showRuby))) {
+        bool restored;
+        {
+          RenderLock lock;
+          restored = LATER_READING.setRubyEnabled(!showRuby);
+        }
+        if (!restored) LOG_ERR("LATER", "Failed to restore furigana setting");
+        showFailure();
       }
       break;
     }
-    case EpubReaderMenuActivity::MenuAction::TOGGLE_LATER_TRANSLATION: {
+    case EpubReaderMenuActivity::MenuAction::TOGGLE_LATER_TRANSLATION:
+    case EpubReaderMenuActivity::MenuAction::OPEN_LATER_TRANSLATION:
+    case EpubReaderMenuActivity::MenuAction::OPEN_LATER_VOCABULARY:
+    case EpubReaderMenuActivity::MenuAction::OPEN_LATER_GRAMMAR: {
       const std::string path = epub->getPath();
-      const bool toTranslation = isLaterBody(path);
-      if ((!toTranslation && !isLaterTranslation(path)) || !section) break;
+      if (later::parseArticlePath(path).id.empty()) break;
       later::ArticleSummary article;
       article.id = later::parseArticlePath(path).id;
       const std::string json = path.substr(0, path.rfind("/articles/") + 10) + article.id + ".json";
-      if (!LATER_READING.ensureStateLoaded()) {
+      auto showViewFailure = [this, previousEnglish](later::UiText text) {
         const char* options[] = {I18N.get(StrId::STR_OK_BUTTON)};
-        loadFailurePopup.showMessage("", later::uiText(later::UiText::LoadFailed), options, 1, 0,
-                                     [this](int) { requestUpdate(); });
+        {
+          RenderLock lock;
+          if (previousEnglish >= 0 && !LATER_READING.setTranslationEnglish(previousEnglish == 1)) {
+            text = later::UiText::SaveFailed;
+          }
+          loadFailurePopup.showMessage("", later::uiText(text), options, 1, 0, [this](int) { requestUpdate(); });
+        }
         requestUpdate();
+      };
+      bool loaded;
+      bool sectionReady;
+      {
+        RenderLock lock;
+        sectionReady = static_cast<bool>(section);
+        loaded = LATER_READING.ensureStateLoaded();
+      }
+      if (!sectionReady) {
+        showViewFailure(later::UiText::EpubFailed);
+        break;
+      }
+      if (!loaded) {
+        showViewFailure(later::UiText::LoadFailed);
         break;
       }
       const auto language = LATER_READING.translationLanguage();
-      const auto view = toTranslation ? later::ArticleView::Translation : later::ArticleView::Body;
-      const bool ruby = !toTranslation && LATER_READING.rubyEnabled();
+      const bool toTranslation =
+          action == EpubReaderMenuActivity::MenuAction::OPEN_LATER_TRANSLATION ||
+          (action == EpubReaderMenuActivity::MenuAction::TOGGLE_LATER_TRANSLATION && isLaterBody(path));
+      const auto view = action == EpubReaderMenuActivity::MenuAction::OPEN_LATER_VOCABULARY
+                            ? later::ArticleView::Vocabulary
+                        : action == EpubReaderMenuActivity::MenuAction::OPEN_LATER_GRAMMAR ? later::ArticleView::Grammar
+                        : toTranslation ? later::ArticleView::Translation
+                                        : later::ArticleView::Body;
+      const bool ruby = view == later::ArticleView::Body && LATER_READING.rubyEnabled();
       const auto target = later::articleEpubPath(json, article, view, ruby, language);
       std::string error;
-      if ((toTranslation || !Storage.exists(target.c_str())) &&
-          !later::buildArticleEpub(json, target, view, ruby, language, error)) {
-        const char* options[] = {I18N.get(StrId::STR_OK_BUTTON)};
-        loadFailurePopup.showMessage(
-            "",
-            later::uiText(error == "translation-unavailable" ? later::UiText::TranslationUnavailable
-                                                             : later::UiText::EpubFailed),
-            options, 1, 0, [this](int) { requestUpdate(); });
-        requestUpdate();
+      bool built = true;
+      {
+        RenderLock lock;
+        if (toTranslation || !Storage.exists(target.c_str()))
+          built = later::buildArticleEpub(json, target, view, ruby, language, error);
+      }
+      if (!built) {
+        showViewFailure(error == "translation-unavailable" ? later::UiText::TranslationUnavailable
+                                                           : later::UiText::EpubFailed);
         break;
       }
       bool saved;
@@ -1398,17 +1506,15 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
         saved = section && saveProgress(currentSpineIndex, section->currentPage, section->estimatedTotalPages());
       }
       if (!saved) {
-        const char* options[] = {I18N.get(StrId::STR_OK_BUTTON)};
-        loadFailurePopup.showMessage("", later::uiText(later::UiText::SaveFailed), options, 1, 0,
-                                     [this](int) { requestUpdate(); });
-        requestUpdate();
+        showViewFailure(later::UiText::SaveFailed);
         break;
       }
+      const int8_t recoveryEnglish = previousEnglish;
       if (returnToArticle) {
-        setResult(FilePathResult{target});
+        setResult(FilePathResult{target, path, recoveryEnglish});
         finish();
-      } else {
-        activityManager.goToReader(target);
+      } else if (!activityManager.switchStandaloneArticle(target, path, recoveryEnglish, -1)) {
+        showViewFailure(later::UiText::EpubFailed);
       }
       break;
     }
@@ -1763,6 +1869,15 @@ bool EpubReaderActivity::skipPages(int amount) {
   return false;
 }
 
+void EpubReaderActivity::onSuccessfulLoad() {
+  if (!reportRestoredViewFailure) return;
+  const char* options[] = {tr(STR_OK_BUTTON)};
+  RenderLock lock;
+  loadFailurePopup.showMessage(
+      "", later::uiText(reportRestoreSettingsFailure ? later::UiText::SaveFailed : later::UiText::EpubFailed), options,
+      1, 0, [this](int) { requestUpdate(); });
+}
+
 // Failed protected open: show the standard option dialog (wrapped message)
 // instead of silently falling back to the previous screen. Exact error
 // strings are set by openProtectedBook (ContentProtection.cpp).
@@ -1829,6 +1944,13 @@ void EpubReaderActivity::beginLoanTimeSync() {
 }
 
 void EpubReaderActivity::render(RenderLock&& lock) {
+  if (menuMemoryFailure.load(std::memory_order_acquire)) {
+    settleOverlayRefresh();
+    renderer.clearScreen();
+    renderer.drawCenteredText(SMALL_FONT_ID, renderer.getScreenHeight() / 2, tr(STR_MEMORY_ERROR));
+    renderer.displayBuffer();
+    return;
+  }
   if (loadFailurePopup.isActive()) {
     renderer.clearScreen();
     loadFailurePopup.processRender(renderer, mappedInput);
@@ -2975,7 +3097,11 @@ void EpubReaderActivity::openOverlay(Overlay target) {
   mappedInput.resetHomeButtonInput();
   const Overlay previous = overlay;
   const uint32_t paintsBefore = overlayPaintsAfterRender.load();
-  if (!toolbarUi) toolbarUi = std::make_unique<ReaderToolbarUi>(renderer);
+  if (!toolbarUi) toolbarUi = makeUniqueNoThrow<ReaderToolbarUi>(renderer);
+  if (!toolbarUi) {
+    showMenuMemoryFailure();
+    return;
+  }
   if (previous == Overlay::None) toolbarUi->begin();
   // Buttons show a cursor from the start; touch boards only once a button moves it.
   panelCursorShown = !mappedInput.hasTouch();
@@ -3056,12 +3182,12 @@ void EpubReaderActivity::openOverlay(Overlay target) {
 // Grayscale panels re-render to restore AA; other boards restore the B/W snapshot.
 void EpubReaderActivity::closeOverlayToPage() {
   mappedInput.resetHomeButtonInput();
+  RenderLock lock;  // serialize overlay state and framebuffer with rendering
   overlay = Overlay::None;
   overlayPopup.dismiss();  // an option picker cannot outlive its panel
   toolbarUi.reset();       // ~1 KB of interaction table + props, only needed while open
   if (BoardConfig::isEegoA4()) pagesUntilFullRefresh = 1;
   if (!xteinkClassPanel() && overlayPageStored) {
-    RenderLock lock;  // the render task shares the framebuffer
     settleOverlayRefresh();
     // No baseline resync: the glass shows the chrome, and erasing it needs
     // the differential to keep diffing against the last pushed frame.
@@ -3138,6 +3264,9 @@ void EpubReaderActivity::renderOverlay() {
       if (action == MA::NIGHT_MODE) GUI.setCheckboxRow(item, SETTINGS.screenInverted);
       if (action == MA::BLUETOOTH) GUI.setCheckboxRow(item, SETTINGS.ble.enabled);
       if (action == MA::FRONTLIGHT) GUI.setCheckboxRow(item, Frontlight.isOn());
+      if (action == MA::TOGGLE_LATER_FAVORITE)
+        GUI.setCheckboxRow(item,
+                           LATER_READING.isFavorite(std::string(later::parseArticlePath(self->epub->getPath()).id)));
     };
   }
   toolbarUi->setModel(model);
@@ -3167,6 +3296,12 @@ void EpubReaderActivity::handleOverlayInput() {
         requestUpdate();
       }
     });
+    if (pendingLaterLanguageReload) {
+      pendingLaterLanguageReload = false;
+      closeOverlayToPage();
+      reloadLaterLanguageView(previousLaterEnglish);
+      previousLaterEnglish = -1;
+    }
     return;
   }
   const auto fastRedraw = [this] {
@@ -3462,11 +3597,15 @@ void EpubReaderActivity::applyReaderTextSettings() {
 // The More panel carries everything the classic list menu offers except the
 // two entries that have their own tool (chapters -> Contents, text -> Text).
 void EpubReaderActivity::buildMoreActions() {
-  if (isLaterBody(epub->getPath()) || isLaterTranslation(epub->getPath())) LATER_READING.ensureStateLoaded();
+  const auto& path = epub->getPath();
+  if (isLaterBody(path) || isLaterTranslation(path) || isLaterVocabulary(path) || isLaterGrammar(path)) {
+    RenderLock lock;
+    LATER_READING.ensureStateLoaded();
+  }
   using MA = EpubReaderMenuActivity::MenuAction;
   EpubReaderMenuActivity::buildMenuItems(moreItems, !currentPageFootnotes.empty(), !cachedBookmarks.empty(),
-                                         CLIPPINGS.hasClippings(), isLaterBody(epub->getPath()),
-                                         isLaterTranslation(epub->getPath()));
+                                         CLIPPINGS.hasClippings(), isLaterBody(path), isLaterTranslation(path),
+                                         isLaterVocabulary(path), isLaterGrammar(path));
   moreItems.erase(std::remove_if(moreItems.begin(), moreItems.end(),
                                  [](const auto& item) {
                                    return item.action == MA::SELECT_CHAPTER || item.action == MA::TEXT_SETTINGS;
@@ -3476,10 +3615,20 @@ void EpubReaderActivity::buildMoreActions() {
 
 std::string EpubReaderActivity::moreRowName(int row) const {
   if (row < 0 || row >= static_cast<int>(moreItems.size())) return "";
+  if (moreItems[row].action == EpubReaderMenuActivity::MenuAction::TOGGLE_LATER_FAVORITE)
+    return later::uiText(LATER_READING.isFavorite(std::string(later::parseArticlePath(epub->getPath()).id))
+                             ? later::UiText::Unfavorite
+                             : later::UiText::Favorite);
   if (moreItems[row].action == EpubReaderMenuActivity::MenuAction::LATER_TRANSLATION_LANGUAGE)
     return later::uiText(later::UiText::TranslationLanguage);
   if (moreItems[row].action == EpubReaderMenuActivity::MenuAction::TOGGLE_LATER_TRANSLATION)
-    return later::uiText(isLaterTranslation(epub->getPath()) ? later::UiText::Body : later::UiText::Translation);
+    return later::uiText(isLaterBody(epub->getPath()) ? later::UiText::Translation : later::UiText::Body);
+  if (moreItems[row].action == EpubReaderMenuActivity::MenuAction::OPEN_LATER_TRANSLATION)
+    return later::uiText(later::UiText::Translation);
+  if (moreItems[row].action == EpubReaderMenuActivity::MenuAction::OPEN_LATER_VOCABULARY)
+    return later::uiText(later::UiText::Vocabulary);
+  if (moreItems[row].action == EpubReaderMenuActivity::MenuAction::OPEN_LATER_GRAMMAR)
+    return later::uiText(later::UiText::Grammar);
   return moreItems[row].action == EpubReaderMenuActivity::MenuAction::TOGGLE_LATER_RUBY
              ? later::uiText(later::UiText::Ruby)
              : I18N.get(moreItems[row].labelId);
@@ -3493,7 +3642,9 @@ std::string EpubReaderActivity::moreRowValue(int row) const {
   if (row < 0 || row >= static_cast<int>(moreItems.size())) return "";
   switch (moreItems[row].action) {
     case MA::LATER_TRANSLATION_LANGUAGE:
-      return std::string(LATER_READING.translationLanguage()) == "en" ? "English" : "中文";
+      return !LATER_READING.stateLoaded()                               ? "—"
+             : std::string(LATER_READING.translationLanguage()) == "en" ? "English"
+                                                                        : "中文";
     case MA::TOGGLE_LATER_RUBY:
       return later::uiText(epub->getPath().ends_with("-body-ruby.epub") ? later::UiText::ShowingRuby
                                                                         : later::UiText::HiddenRuby);
@@ -3516,19 +3667,70 @@ void EpubReaderActivity::activateMoreRow(int row) {
     settleOverlayRefresh();
   }
   const auto action = moreItems[row].action;
+  if (moreItems[row].action == MA::TOGGLE_LATER_TRANSLATION || moreItems[row].action == MA::OPEN_LATER_TRANSLATION ||
+      moreItems[row].action == MA::OPEN_LATER_VOCABULARY || moreItems[row].action == MA::OPEN_LATER_GRAMMAR) {
+    onReaderMenuConfirm(moreItems[row].action);
+    return;
+  }
   // In-place toggles keep the panel open and re-render the page beneath it.
   switch (action) {
+    case MA::TOGGLE_LATER_FAVORITE: {
+      const std::string articleId(later::parseArticlePath(epub->getPath()).id);
+      bool saved = false;
+      {
+        RenderLock lock;
+        saved = !articleId.empty() && LATER_READING.toggleFavorite(articleId);
+      }
+      if (!saved) {
+        const char* options[] = {tr(STR_BACK)};
+        overlayPopup.showMessage("", later::uiText(later::UiText::SaveFailed), options, 1, 0,
+                                 [this](int) { requestUpdate(); });
+        paintOverlayPopup();
+        return;
+      }
+      requestUpdate();
+      return;
+    }
     case MA::LATER_TRANSLATION_LANGUAGE: {
-      LATER_READING.ensureStateLoaded();
-      const char* languages[] = {"中文", "English"};
-      const int selected = std::string(LATER_READING.translationLanguage()) == "en" ? 1 : 0;
-      overlayPopup.show(later::uiText(later::UiText::TranslationLanguage), languages, 2, selected, [this](int idx) {
-        if (idx >= 0 && idx < 2 && !LATER_READING.setTranslationEnglish(idx == 1)) {
-          const char* options[] = {tr(STR_BACK)};
-          overlayPopup.showMessage("", tr(STR_LATER_SAVE_FAILED), options, 1, 0, [](int) {});
+      bool english = false;
+      bool loaded = false;
+      {
+        RenderLock lock;
+        loaded = LATER_READING.ensureStateLoaded();
+        if (loaded) english = std::string(LATER_READING.translationLanguage()) == "en";
+      }
+      if (!loaded) {
+        const char* options[] = {tr(STR_BACK)};
+        {
+          RenderLock lock;
+          overlayPopup.showMessage("", later::uiText(later::UiText::LoadFailed), options, 1, 0, [](int) {});
         }
-        requestUpdate();
-      });
+        paintOverlayPopup();
+        return;
+      }
+      const char* languages[] = {"中文", "English"};
+      const int selected = english ? 1 : 0;
+      {
+        RenderLock lock;
+        overlayPopup.show(later::uiText(later::UiText::TranslationLanguage), languages, 2, selected,
+                          [this, english](int idx) {
+                            bool saved = true;
+                            if (idx >= 0 && idx < 2) {
+                              RenderLock lock;
+                              saved = LATER_READING.setTranslationEnglish(idx == 1);
+                            }
+                            if (saved && idx >= 0 && idx < 2) {
+                              pendingLaterLanguageReload = laterViewNeedsLanguage(epub->getPath(), idx == 1);
+                              previousLaterEnglish = english ? 1 : 0;
+                            }
+                            if (!saved) {
+                              const char* options[] = {tr(STR_BACK)};
+                              RenderLock lock;
+                              overlayPopup.showMessage("", tr(STR_LATER_SAVE_FAILED), options, 1, 0, [](int) {});
+                            }
+                            requestUpdate();
+                          });
+      }
       paintOverlayPopup();
       return;
     }

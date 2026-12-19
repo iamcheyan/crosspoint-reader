@@ -21,6 +21,7 @@ void CatalogActivity::onEnter() {
 }
 
 void CatalogActivity::onExit() {
+  releaseTransferInput();
   Activity::onExit();
   if (WiFi.getMode() != WIFI_MODE_NULL) {
     WiFi.disconnect(false);
@@ -152,15 +153,36 @@ void CatalogActivity::beginDownload(const std::string& title) {
   requestUpdate(true);
 }
 
+CatalogActivity::TransferInputOwner::TransferInputOwner(CatalogActivity& activity)
+    : activity(activity), ownsInput(!activity.transferInputOwned) {
+  if (ownsInput) {
+    activity.mappedInput.beginX3TransferInput();
+    activity.transferInputOwned = true;
+  }
+}
+
+CatalogActivity::TransferInputOwner::~TransferInputOwner() {
+  if (ownsInput) activity.releaseTransferInput();
+}
+
+void CatalogActivity::releaseTransferInput() {
+  if (!transferInputOwned) return;
+  mappedInput.endX3TransferInput();
+  transferInputOwned = false;
+}
+
+bool CatalogActivity::pollDownloadInput() {
+  mappedInput.update(true);
+  if (mappedInput.wasReleased(MappedInputManager::Button::Back) || mappedInput.wasX3FirstKeyReleased())
+    cancelDownload = true;
+  if (mappedInput.wasHomeGesture() || mappedInput.consumeX3HomeLongPress()) cancelDownload = goHomeAfterCancel = true;
+  routeTouch(mappedInput);
+  return cancelDownload;
+}
+
 void CatalogActivity::onDownloadProgress(const size_t downloaded, const size_t total) {
   downloadProgress = downloaded;
   downloadTotal = total;
-  // Home cancels immediately; other configured actions are deferred to the
-  // next main-loop pass by the transfer input pump.
-  mappedInput.update(true);
-  if (mappedInput.wasReleased(MappedInputManager::Button::Back)) cancelDownload = true;
-  if (mappedInput.wasHomeGesture()) cancelDownload = goHomeAfterCancel = true;
-  routeTouch(mappedInput);
   const int percent = total > 0 ? static_cast<int>(static_cast<uint64_t>(downloaded) * 100 / total) : 0;
   const unsigned long now = millis();
   if (percent >= 100 || lastRenderedPercent < 0 || percent >= lastRenderedPercent + 5 ||
@@ -189,14 +211,19 @@ HttpDownloader::DownloadError CatalogActivity::downloadFile(const std::string& u
     LOG_ERR("CAT", "Low heap for download (%u free, %u max block)", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
     return HttpDownloader::HTTP_ERROR;
   }
+  // A result handler can enter here before the main loop installs its input policy.
+  // Do not let a transfer-owned gesture or replay escape to the next screen.
+  TransferInputOwner inputOwner(*this);
+  const auto shouldAbort = [this]() { return pollDownloadInput(); };
   if (postBody) {
     return HttpDownloader::postToFile(
         url, *postBody, postContentType ? postContentType : "application/octet-stream", dest,
-        [this](size_t downloaded, size_t total) { onDownloadProgress(downloaded, total); }, &cancelDownload);
+        [this](size_t downloaded, size_t total) { onDownloadProgress(downloaded, total); }, &cancelDownload,
+        shouldAbort);
   }
   const auto result = HttpDownloader::downloadToFile(
       url, dest, [this](size_t downloaded, size_t total) { onDownloadProgress(downloaded, total); }, &cancelDownload,
-      user, password, headers);
+      user, password, headers, false, 0, shouldAbort);
   // lastStatus() is only fresh when this request reached the server.
   if (result == HttpDownloader::HTTP_ERROR || result == HttpDownloader::UNAUTHORIZED) {
     lastDownloadStatus = HttpDownloader::lastStatus();
@@ -204,10 +231,16 @@ HttpDownloader::DownloadError CatalogActivity::downloadFile(const std::string& u
   return result;
 }
 
+bool CatalogActivity::finishDownloadHomeIfRequested(const HttpDownloader::DownloadError result) {
+  if (result != HttpDownloader::ABORTED || !goHomeAfterCancel) return false;
+  releaseTransferInput();
+  onGoHome();
+  return true;
+}
+
 void CatalogActivity::finishDownload(const HttpDownloader::DownloadError result, const std::string& detail) {
-  if (result == HttpDownloader::ABORTED && goHomeAfterCancel) {
-    onGoHome();
-  } else if (result == HttpDownloader::OK || result == HttpDownloader::ABORTED) {
+  if (finishDownloadHomeIfRequested(result)) return;
+  if (result == HttpDownloader::OK || result == HttpDownloader::ABORTED) {
     downloadFinished(result == HttpDownloader::ABORTED);
   } else {
     LOG_ERR("CAT", "Download failed: %d %s", static_cast<int>(result), detail.c_str());

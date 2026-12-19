@@ -14,7 +14,8 @@ inline ArticlePath parseArticlePath(std::string_view path) {
   if (!path.starts_with(root) || !path.ends_with(".epub")) return {};
   path.remove_prefix(root.size());
   // The cache version changes the reader's layout cache, never the progress key.
-  const std::string_view books = path.find("/articles/books-v2/") != path.npos ? "/articles/books-v2/" : "/articles/books/";
+  const std::string_view books =
+      path.find("/articles/books-v2/") != path.npos ? "/articles/books-v2/" : "/articles/books/";
   const auto split = path.find(books);
   if (split == path.npos || !path.starts_with("g-") || !isSafeId(path.substr(0, split))) return {};
   path.remove_prefix(split + books.size());
@@ -50,7 +51,8 @@ inline bool loadProgress(std::string_view path, uint8_t (&data)[10]) {
   const bool recover = Storage.exists(backup.c_str());
   HalFile file;
   if (!Storage.openFileForRead("LATER", recover ? backup : dest, file) || file.size() != sizeof(data) ||
-      file.read(data, sizeof(data)) != sizeof(data) || data[0] || data[1] || !file.close()) return false;
+      file.read(data, sizeof(data)) != sizeof(data) || data[0] || data[1] || !file.close())
+    return false;
   // replaceFile commits by removing the backup. Keep it readable even on a read-only card.
   if (recover && (!Storage.exists(dest.c_str()) || Storage.remove(dest.c_str()))) {
     Storage.rename(backup.c_str(), dest.c_str());

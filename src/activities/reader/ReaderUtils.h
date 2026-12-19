@@ -69,6 +69,16 @@ inline FrontPageTurnButtons getFrontPageTurnButtons(const MappedInputManager& in
           swapped ? MappedInputManager::Button::Left : MappedInputManager::Button::Right};
 }
 
+// Preserve the duration of a replayed front-button tap without changing the
+// duration reported for an independently held side button.
+inline unsigned long pageTurnHeldTime(const MappedInputManager& input, const bool previous) {
+  const auto front = getFrontPageTurnButtons(input);
+  const auto button = previous ? front.previous : front.next;
+  if (input.wasPressed(button) || input.wasReleased(button) || input.isPressed(button))
+    return input.getHeldTime(button);
+  return input.getHeldTime();
+}
+
 struct PageTurnResult {
   bool prev;
   bool next;
@@ -265,10 +275,10 @@ inline bool handleBackNavigation(const MappedInputManager& mappedInput, Activity
   const bool backTriggered =
       (!isBackSharedWithPower && mappedInput.wasLongPressed(MappedInputManager::Button::Back, GO_BACK_OR_HOME_MS)) ||
       (mappedInput.wasReleased(MappedInputManager::Button::Back) &&
-       (!isBackSharedWithPower || mappedInput.getHeldTime() < GO_BACK_OR_HOME_MS));
+       (!isBackSharedWithPower || mappedInput.getHeldTime(MappedInputManager::Button::Back) < GO_BACK_OR_HOME_MS));
   if (!backTriggered) return false;
 
-  const bool longPress = mappedInput.getHeldTime() >= GO_BACK_OR_HOME_MS;
+  const bool longPress = mappedInput.getHeldTime(MappedInputManager::Button::Back) >= GO_BACK_OR_HOME_MS;
   if (longPress != SETTINGS.backShortToFileBrowser) {
     activityManager.goToFileBrowser(filePath);
   } else {

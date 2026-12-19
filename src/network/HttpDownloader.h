@@ -15,6 +15,9 @@
 class HttpDownloader {
  public:
   using ProgressCallback = std::function<void(size_t downloaded, size_t total)>;
+  // Return true to cancel; polled synchronously alongside cancelFlag, including
+  // while waiting without progress. It cannot interrupt a blocking operation.
+  using AbortCallback = std::function<bool()>;
   // Called with each body chunk as it arrives; return false to abort. Lets a
   // streaming parser consume the response without buffering the whole body.
   using DataCallback = std::function<bool(const uint8_t* data, size_t len)>;
@@ -113,7 +116,7 @@ class HttpDownloader {
                                       ProgressCallback progress = nullptr, const bool* cancelFlag = nullptr,
                                       const std::string& username = "", const std::string& password = "",
                                       const std::vector<Header>& headers = {}, bool downgradeRedirectsToHttp = false,
-                                      size_t maxBytes = 0);
+                                      size_t maxBytes = 0, AbortCallback shouldAbort = nullptr);
 
   /**
    * POST a body (e.g. an LCP license to the fulfillment service) and stream
@@ -123,5 +126,5 @@ class HttpDownloader {
    */
   static DownloadError postToFile(const std::string& url, const std::string& body, const std::string& contentType,
                                   const std::string& destPath, ProgressCallback progress = nullptr,
-                                  const bool* cancelFlag = nullptr);
+                                  const bool* cancelFlag = nullptr, AbortCallback shouldAbort = nullptr);
 };

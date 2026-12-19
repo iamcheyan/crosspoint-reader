@@ -81,6 +81,7 @@ HttpDownloader::DownloadError PluginHubInstallActivity::installPluginHub() {
   }
 
   cleanupStagedFiles();
+  TransferInputOwner transferInput(*this);
 
   for (const char* filename : PLUGIN_HUB_FILES) {
     const std::string dest = pluginHubPath(filename);
@@ -94,6 +95,12 @@ HttpDownloader::DownloadError PluginHubInstallActivity::installPluginHub() {
     }
   }
 
+  // Cancellation is still safe before the install marker and replacements.
+  if (pollDownloadInput()) {
+    cleanupStagedFiles();
+    if (!installDirExisted) Storage.rmdir(PLUGIN_HUB_DIR);
+    return HttpDownloader::ABORTED;
+  }
   if (!Storage.writeFile(PLUGIN_HUB_INSTALL_MARKER, String("installing"))) {
     cleanupStagedFiles();
     return HttpDownloader::FILE_ERROR;

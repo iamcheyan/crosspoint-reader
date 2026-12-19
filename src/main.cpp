@@ -524,6 +524,10 @@ static void deliverSleepPluginEvents(const bool allowNetwork, const bool preserv
     return;
   }
   if (WiFi.status() == WL_CONNECTED) {
+    if (auto* fontCache = renderer.getFontCacheManager()) {
+      RenderLock lock;
+      fontCache->releaseSdFontCaches();
+    }
     pluginevents::drain(preserveFrame ? nullptr : &renderer, 4, SLEEP_DRAIN_LIMITS);
     return;
   }
@@ -534,7 +538,13 @@ static void deliverSleepPluginEvents(const bool allowNetwork, const bool preserv
     LOG_INF("SLP", "Sleep events not delivered: no queued event asks for a connection");
     return;
   }
-  if (joinWifiForSleep(!preserveFrame)) pluginevents::drain(preserveFrame ? nullptr : &renderer, 4, SLEEP_DRAIN_LIMITS);
+  if (joinWifiForSleep(!preserveFrame)) {
+    if (auto* fontCache = renderer.getFontCacheManager()) {
+      RenderLock lock;
+      fontCache->releaseSdFontCaches();
+    }
+    pluginevents::drain(preserveFrame ? nullptr : &renderer, 4, SLEEP_DRAIN_LIMITS);
+  }
 }
 
 // Sync On Sleep: syncs the book the reader was showing. Runs after the sleep
@@ -1037,6 +1047,11 @@ void loop() {
   static unsigned long lastMemPrint = 0;
 
   gpio.setSharedConfirmPowerShortPressEmitsPower(SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::SLEEP);
+  static bool x3GestureEnabled = false;
+  const bool enableX3Gesture = activityManager.allowsX3HomeGesture();
+  if (x3GestureEnabled && !enableX3Gesture) mappedInputManager.cancelX3HomeGestureOwner();
+  x3GestureEnabled = enableX3Gesture;
+  mappedInputManager.setX3HomeGestureEnabled(enableX3Gesture);
   mappedInputManager.update();
 
   // Bluetooth page turner, before the USB drive's early return: a card handed to USB stops the radio

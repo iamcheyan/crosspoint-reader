@@ -259,9 +259,15 @@ static bool restoreBackup(const char* path, const char* backup) {
   return (!Storage.exists(path) || Storage.remove(path)) && Storage.rename(backup, path);
 }
 
+void LaterReadingStore::releaseCatalog() {
+  std::vector<ArticleSummary>().swap(articles_);
+  std::vector<std::string>().swap(categories_);
+}
+
 bool LaterReadingStore::load(std::string& error) {
   error.clear();
   const bool configOk = readConfig(error);
+  const std::string configError = error;
   if (!configOk) {
     std::string ignored;
     parseRepoConfig("", config_, ignored);
@@ -274,6 +280,7 @@ bool LaterReadingStore::load(std::string& error) {
     selectedCategory_ = liveCategory;
   }
   const bool catalogOk = loadCatalog(error);
+  if (!configOk) error = configError;
   if (!stateWritable_) error = "无法读取稍后阅读设置，已禁止覆盖";
   return configOk && catalogOk && stateWritable_;
 }
@@ -363,6 +370,7 @@ bool LaterReadingStore::isFavorite(const std::string& id) const {
 }
 
 bool LaterReadingStore::setFilter(const Filter filter) {
+  if (!ensureStateLoaded()) return false;
   const auto previous = filter_;
   filter_ = filter;
   if (saveState()) return true;
@@ -371,16 +379,19 @@ bool LaterReadingStore::setFilter(const Filter filter) {
 }
 
 bool LaterReadingStore::resetFiltersForSync() {
-  const bool changed = filter_ != Filter::All || (selectedCategory_ != "all" && !selectedCategory_.empty());
+  const bool loaded = ensureStateLoaded();
+  const bool changed = !loaded || filter_ != Filter::All || (selectedCategory_ != "all" && !selectedCategory_.empty());
   filtersPending_ = filtersPending_ || changed;
   filter_ = Filter::All;
   selectedCategory_ = "all";
-  return !filtersPending_ || saveState();
+  return !filtersPending_ || (loaded && saveState());
 }
 
 bool LaterReadingStore::setSelectedCategory(const std::string& category) {
+  const std::string requestedCategory = category;
+  if (!ensureStateLoaded()) return false;
   auto previous = std::move(selectedCategory_);
-  selectedCategory_ = category;
+  selectedCategory_ = requestedCategory;
   if (saveState()) return true;
   selectedCategory_.swap(previous);
   return false;
@@ -388,10 +399,7 @@ bool LaterReadingStore::setSelectedCategory(const std::string& category) {
 
 bool LaterReadingStore::setRubyEnabled(const bool enabled) {
   // A recent book can open directly after boot, without loading the catalog.
-  if (!stateWritable_) {
-    stateWritable_ = loadState();
-    if (!stateWritable_) return false;
-  }
+  if (!ensureStateLoaded()) return false;
   const bool previous = rubyEnabled_;
   rubyEnabled_ = enabled;
   if (saveState()) return true;
@@ -400,8 +408,17 @@ bool LaterReadingStore::setRubyEnabled(const bool enabled) {
 }
 
 bool LaterReadingStore::ensureStateLoaded() {
-  if (!stateWritable_) stateWritable_ = loadState();
-  return stateWritable_;
+  constexpr auto backup = "/later-reading/state.json.bak";
+  if (!stateWritable_ || Storage.exists(backup)) {
+    const auto liveFilter = filter_;
+    const auto liveCategory = filtersPending_ ? selectedCategory_ : std::string();
+    stateWritable_ = loadState();
+    if (filtersPending_) {
+      filter_ = liveFilter;
+      selectedCategory_ = liveCategory;
+    }
+  }
+  return stateWritable_ && !Storage.exists(backup);
 }
 
 bool LaterReadingStore::setTranslationEnglish(const bool enabled) {
@@ -415,13 +432,15 @@ bool LaterReadingStore::setTranslationEnglish(const bool enabled) {
 
 bool LaterReadingStore::toggleFavorite(const std::string& id) {
   if (!isSafeId(id)) return false;
-  const auto found = std::find(favorites_.begin(), favorites_.end(), id);
+  const std::string stableId = id;
+  if (!ensureStateLoaded()) return false;
+  const auto found = std::find(favorites_.begin(), favorites_.end(), stableId);
   const bool adding = found == favorites_.end();
   const auto index = found - favorites_.begin();
   std::string removed;
   if (adding) {
     if (favorites_.size() >= kMaxArticles) return false;
-    favorites_.push_back(id);
+    favorites_.push_back(stableId);
   } else {
     removed = std::move(*found);
     favorites_.erase(found);
@@ -550,21 +569,29 @@ bool LaterReadingStore::loadCatalog(std::string& error) {
     return true;
   };
 
-  std::string currentFailure;
-  if (!(hasCurrent && tryPointer(kCurrentPath, currentFailure))) {
-    std::string backupFailure;
-    if (!hasBackup || !tryPointer(backup, backupFailure)) {
-      error = "无法读取或恢复稍后阅读版本";
+  std::string failure;
+  // A surviving backup means replaceFile did not complete publication. Prefer
+  // the last committed pointer even when the new pointer also looks valid.
+  // Never discard either pointer merely because reading a generation failed:
+  // an I/O error or temporary heap pressure can be retried later.
+  if (hasBackup) {
+    if (!tryPointer(backup, failure)) {
+      // Preserve both files: a temporary read failure is not proof of corruption.
+      // A valid current generation can still be used for offline reading.
+      if (!hasCurrent || !tryPointer(kCurrentPath, failure)) {
+        error = "无法读取稍后阅读版本，请重试";
+        return false;
+      }
+      error = "版本备份无法读取，暂时使用当前版本；请检查存储";
+    } else {
+      error = restoreBackup(kCurrentPath, backup) ? "已从版本备份恢复" : "版本备份可读取，但无法恢复；请检查存储";
+    }
+  } else {
+    if (!hasCurrent || !tryPointer(kCurrentPath, failure)) {
+      error = "无法读取稍后阅读版本，请重试";
       return false;
     }
-    if (hasCurrent)
-      error = "当前版本指针无效，已从备份恢复";
-    else
-      error = "已从版本备份恢复";
-    restoreBackup(kCurrentPath, backup);
-  } else {
     error.clear();
-    if (hasBackup) Storage.remove(backup);
   }
   articles_.swap(candidate.articles_);
   categories_.swap(candidate.categories_);
@@ -573,22 +600,51 @@ bool LaterReadingStore::loadCatalog(std::string& error) {
   return true;
 }
 
+enum class IndexReadResult { Ok, OpenFailed, ParseFailed };
+
+IndexReadResult readIndexJson(const std::string& path, JsonDocument& doc) {
+  HalFile indexFile;
+  bool opened = false;
+  bool parsed = false;
+  if (Storage.openFileForRead("LATER", path, indexFile) && indexFile.size() <= kMaxIndexBytes) {
+    opened = true;
+    struct IndexReader {
+      HalFile& file;
+      uint8_t buffer[256];
+      int pos = 0;
+      int count = 0;
+      int read() {
+        if (pos >= count) {
+          count = file.read(buffer, sizeof(buffer));
+          if (count <= 0) return -1;
+          pos = 0;
+        }
+        return buffer[pos++];
+      }
+    } reader{indexFile, {}};
+    parsed = !deserializeJson(doc, reader) && doc.is<JsonArrayConst>();
+  }
+  if (indexFile.isOpen()) indexFile.close();
+  if (!opened) return IndexReadResult::OpenFailed;
+  return parsed ? IndexReadResult::Ok : IndexReadResult::ParseFailed;
+}
+
 bool LaterReadingStore::readGeneration(const std::string& generation, std::string& error) {
   const std::string base = std::string(kRootPath) + "/generations/" + generation + "/";
-  std::string indexText;
-  if (!Storage.readFileToString("LATER", base + config_.indexPath(), kMaxIndexBytes, indexText)) {
+  JsonDocument indexDoc;
+  const auto indexStatus = readIndexJson(base + config_.indexPath(), indexDoc);
+  if (indexStatus == IndexReadResult::OpenFailed) {
     error = "无法读取本地文章索引，请重新同步";
     generation_.clear();
     return false;
   }
-  JsonDocument indexDoc;
-  if (deserializeJson(indexDoc, indexText) || !indexDoc.is<JsonArrayConst>()) {
+  if (indexStatus == IndexReadResult::ParseFailed) {
     error = "本地文章索引损坏";
     generation_.clear();
     return false;
   }
   const JsonArrayConst paths = indexDoc.as<JsonArrayConst>();
-  if (!paths.size() || paths.size() > kMaxArticles) {
+  if (paths.size() > kMaxArticles) {
     error = "本地文章数量无效";
     generation_.clear();
     return false;
@@ -782,34 +838,11 @@ bool LaterReadingStore::sync(const SyncProgress& progress, std::string& error, s
     std::vector<std::string> articlePaths;
     {
       JsonDocument indexDoc;
-      bool indexOpenOk = false;
-      bool indexParseOk = false;
-      {
-        HalFile indexFile;
-        if (Storage.openFileForRead("LATER", indexDest, indexFile) && indexFile.size() <= kMaxIndexBytes) {
-          indexOpenOk = true;
-          struct IndexReader {
-            HalFile& file;
-            uint8_t buffer[256];
-            int pos = 0;
-            int count = 0;
-            int read() {
-              if (pos >= count) {
-                count = file.read(buffer, sizeof(buffer));
-                if (count <= 0) return -1;
-                pos = 0;
-              }
-              return buffer[pos++];
-            }
-          } reader{indexFile, {}};
-          indexParseOk = !deserializeJson(indexDoc, reader) && indexDoc.is<JsonArrayConst>();
-        }
-        if (indexFile.isOpen()) indexFile.close();
-      }
-      if (!indexOpenOk) return fail("索引读取失败");
-      if (!indexParseOk) return fail("远端文章索引格式无效");
+      const auto indexStatus = readIndexJson(indexDest, indexDoc);
+      if (indexStatus == IndexReadResult::OpenFailed) return fail("索引读取失败");
+      if (indexStatus == IndexReadResult::ParseFailed) return fail("远端文章索引格式无效");
       const JsonArrayConst paths = indexDoc.as<JsonArrayConst>();
-      if (paths.isNull() || !paths.size() || paths.size() > kMaxArticles) return fail("远端文章数量无效");
+      if (paths.isNull() || paths.size() > kMaxArticles) return fail("远端文章数量无效");
       articlePaths.reserve(paths.size());
       for (JsonVariantConst item : paths) {
         const char* value = item.as<const char*>();
@@ -860,7 +893,9 @@ bool LaterReadingStore::sync(const SyncProgress& progress, std::string& error, s
   generation_ = nextGeneration;
   articles_.swap(staged.articles_);
   categories_.swap(staged.categories_);
+  const auto categoryBeforeNormalization = selectedCategory_;
   normalizeCategory();
+  if (selectedCategory_ != categoryBeforeNormalization) filtersPending_ = true;
   // Unreferenced generations may still be recoverable after a failed catalog load.
   if (downloadedOut) *downloadedOut = total;
   report.success = true;

@@ -23,18 +23,24 @@ EpubReaderMenuActivity::EpubReaderMenuActivity(GfxRenderer& renderer, MappedInpu
                                                const bool hasFootnotes, const bool hasBookmarks,
                                                const bool hasClippings, MenuAction& selectedAction,
                                                const bool isLaterBody, const bool rubyShown,
-                                               const bool isLaterTranslation)
+                                               const bool isLaterTranslation, const bool isLaterVocabulary,
+                                               const bool isLaterGrammar, std::string laterArticleId)
     : UiListActivity("EpubReaderMenu", renderer, mappedInput),
       selectedAction(selectedAction),
       rubyShown(rubyShown),
-      isLaterTranslation(isLaterTranslation),
+      isLaterBody(isLaterBody),
+      laterArticleId(std::move(laterArticleId)),
       title(title),
       pendingOrientation(currentOrientation),
       currentPage(currentPage),
       totalPages(totalPages),
       bookProgressPercent(bookProgressPercent) {
-  if (isLaterBody || isLaterTranslation) LATER_READING.ensureStateLoaded();
-  buildMenuItems(menuItems, hasFootnotes, hasBookmarks, hasClippings, isLaterBody, isLaterTranslation);
+  if (isLaterBody || isLaterTranslation || isLaterVocabulary || isLaterGrammar) {
+    RenderLock lock;
+    LATER_READING.ensureStateLoaded();
+  }
+  buildMenuItems(menuItems, hasFootnotes, hasBookmarks, hasClippings, isLaterBody, isLaterTranslation,
+                 isLaterVocabulary, isLaterGrammar);
   buildMenuRowItems();
 }
 
@@ -66,16 +72,27 @@ void EpubReaderMenuActivity::buildMenuRowItems() {
                      ? later::uiText(later::UiText::TranslationLanguage)
                  : menuItems[i].action == MenuAction::TOGGLE_LATER_RUBY ? later::uiText(later::UiText::Ruby)
                  : menuItems[i].action == MenuAction::TOGGLE_LATER_TRANSLATION
-                     ? later::uiText(isLaterTranslation ? later::UiText::Body : later::UiText::Translation)
+                     ? later::uiText(isLaterBody ? later::UiText::Translation : later::UiText::Body)
+                 : menuItems[i].action == MenuAction::OPEN_LATER_TRANSLATION ? later::uiText(later::UiText::Translation)
+                 : menuItems[i].action == MenuAction::OPEN_LATER_VOCABULARY  ? later::uiText(later::UiText::Vocabulary)
+                 : menuItems[i].action == MenuAction::OPEN_LATER_GRAMMAR     ? later::uiText(later::UiText::Grammar)
+                 : menuItems[i].action == MenuAction::TOGGLE_LATER_FAVORITE
+                     ? later::uiText(LATER_READING.isFavorite(laterArticleId) ? later::UiText::Unfavorite
+                                                                              : later::UiText::Favorite)
                      : I18N.get(menuItems[i].labelId);
     item.actionValue = static_cast<int16_t>(i);
+    if (menuItems[i].action == MenuAction::TOGGLE_LATER_FAVORITE) {
+      item.toggle = true;
+      item.toggleChecked = LATER_READING.isFavorite(laterArticleId);
+    }
     menuRowItems[i] = item;
   }
 }
 
 void EpubReaderMenuActivity::buildMenuItems(std::vector<MenuItem>& items, const bool hasFootnotes,
                                             const bool hasBookmarks, const bool hasClippings, const bool isLaterBody,
-                                            const bool isLaterTranslation) {
+                                            const bool isLaterTranslation, const bool isLaterVocabulary,
+                                            const bool isLaterGrammar) {
   items.clear();
   items.reserve(MAX_MENU_ITEMS);
   items.push_back({MenuAction::SELECT_CHAPTER, StrId::STR_SELECT_CHAPTER});
@@ -117,11 +134,18 @@ void EpubReaderMenuActivity::buildMenuItems(std::vector<MenuItem>& items, const 
   }
   items.push_back({MenuAction::DELETE_CACHE, StrId::STR_DELETE_CACHE});
   items.push_back({MenuAction::TEXT_SETTINGS, StrId::STR_TEXT_SETTINGS});
-  if (isLaterBody) items.push_back({MenuAction::TOGGLE_LATER_RUBY, StrId::STR_TEXT_SETTINGS});
-  if (isLaterBody || isLaterTranslation) {
+  const bool isLaterArticle = isLaterBody || isLaterTranslation || isLaterVocabulary || isLaterGrammar;
+  if (isLaterArticle) {
+    items.push_back({MenuAction::TOGGLE_LATER_FAVORITE, StrId::STR_TOGGLE_BOOKMARK});
     items.push_back({MenuAction::TOGGLE_LATER_TRANSLATION, StrId::STR_TEXT_SETTINGS});
-    items.push_back({MenuAction::LATER_TRANSLATION_LANGUAGE, StrId::STR_TEXT_SETTINGS});
+    if (!isLaterBody && !isLaterTranslation) {
+      items.push_back({MenuAction::OPEN_LATER_TRANSLATION, StrId::STR_TEXT_SETTINGS});
+    }
+    if (!isLaterVocabulary) items.push_back({MenuAction::OPEN_LATER_VOCABULARY, StrId::STR_TEXT_SETTINGS});
+    if (!isLaterGrammar) items.push_back({MenuAction::OPEN_LATER_GRAMMAR, StrId::STR_TEXT_SETTINGS});
   }
+  if (isLaterBody) items.push_back({MenuAction::TOGGLE_LATER_RUBY, StrId::STR_TEXT_SETTINGS});
+  if (isLaterArticle) items.push_back({MenuAction::LATER_TRANSLATION_LANGUAGE, StrId::STR_TEXT_SETTINGS});
 }
 
 void EpubReaderMenuActivity::toggleBluetooth() {
@@ -136,7 +160,7 @@ void EpubReaderMenuActivity::toggleBluetooth() {
 void EpubReaderMenuActivity::closeCancelled() {
   ActivityResult result;
   result.isCancelled = true;
-  result.data = MenuResult{-1, pendingOrientation, selectedPageTurnOption};
+  result.data = MenuResult{-1, pendingOrientation, selectedPageTurnOption, laterLanguageSelected, previousLaterEnglish};
   setResult(std::move(result));
   finish();
 }
@@ -154,16 +178,66 @@ void EpubReaderMenuActivity::activateIndex(const int index) {
   nav.selected = index;
 
   const auto selectedAction = menuItems[index].action;
+  if (selectedAction == MenuAction::TOGGLE_LATER_FAVORITE) {
+    bool saved = false;
+    {
+      RenderLock lock;
+      saved = LATER_READING.toggleFavorite(laterArticleId);
+      if (saved) {
+        const bool favorite = LATER_READING.isFavorite(laterArticleId);
+        menuRowItems[index].label = later::uiText(favorite ? later::UiText::Unfavorite : later::UiText::Favorite);
+        menuRowItems[index].toggleChecked = favorite;
+      }
+    }
+    if (!saved) {
+      const char* options[] = {tr(STR_OK_BUTTON)};
+      optionPopup.showMessage("", later::uiText(later::UiText::SaveFailed), options, 1, 0,
+                              [this](int) { requestUpdate(); });
+    }
+    requestUpdate();
+    return;
+  }
   if (selectedAction == MenuAction::LATER_TRANSLATION_LANGUAGE) {
     const char* languages[] = {"中文", "English"};
-    const int selected = std::string(LATER_READING.translationLanguage()) == "en" ? 1 : 0;
-    optionPopup.show(later::uiText(later::UiText::TranslationLanguage), languages, 2, selected, [this](int index) {
-      if (index >= 0 && index < 2 && !LATER_READING.setTranslationEnglish(index == 1)) {
-        const char* options[] = {tr(STR_BACK)};
-        optionPopup.showMessage("", tr(STR_LATER_SAVE_FAILED), options, 1, 0, [](int) {});
+    bool english = false;
+    bool loaded = false;
+    {
+      RenderLock lock;
+      loaded = LATER_READING.ensureStateLoaded();
+      if (loaded) english = std::string(LATER_READING.translationLanguage()) == "en";
+    }
+    if (!loaded) {
+      const char* options[] = {tr(STR_BACK)};
+      {
+        RenderLock lock;
+        optionPopup.showMessage("", later::uiText(later::UiText::LoadFailed), options, 1, 0, [](int) {});
       }
       requestUpdate();
-    });
+      return;
+    }
+    {
+      RenderLock lock;
+      optionPopup.show(later::uiText(later::UiText::TranslationLanguage), languages, 2, english ? 1 : 0,
+                       [this, english](int index) {
+                         bool saved = true;
+                         if (index >= 0 && index < 2) {
+                           RenderLock lock;
+                           saved = LATER_READING.setTranslationEnglish(index == 1);
+                         }
+                         if (saved && index >= 0 && index < 2) {
+                           laterLanguageSelected = true;
+                           previousLaterEnglish = english ? 1 : 0;
+                           closeCancelled();
+                           return;
+                         }
+                         if (!saved) {
+                           const char* options[] = {tr(STR_BACK)};
+                           RenderLock lock;
+                           optionPopup.showMessage("", tr(STR_LATER_SAVE_FAILED), options, 1, 0, [](int) {});
+                         }
+                         requestUpdate();
+                       });
+    }
     requestUpdate();
     return;
   }
@@ -263,7 +337,9 @@ void EpubReaderMenuActivity::buildScreen(UiScreen& screen) {
   for (size_t i = 0; i < menuItems.size(); i++) {
     const auto action = menuItems[i].action;
     if (action == MenuAction::LATER_TRANSLATION_LANGUAGE) {
-      menuRowItems[i].value = std::string(LATER_READING.translationLanguage()) == "en" ? "English" : "中文";
+      menuRowItems[i].value = !LATER_READING.stateLoaded()                               ? "—"
+                              : std::string(LATER_READING.translationLanguage()) == "en" ? "English"
+                                                                                         : "中文";
     } else if (action == MenuAction::TOGGLE_LATER_RUBY) {
       menuRowItems[i].value = later::uiText(rubyShown ? later::UiText::ShowingRuby : later::UiText::HiddenRuby);
     } else if (action == MenuAction::ROTATE_SCREEN) {
@@ -276,6 +352,10 @@ void EpubReaderMenuActivity::buildScreen(UiScreen& screen) {
       GUI.setCheckboxRow(menuRowItems[i], SETTINGS.ble.enabled);
     } else if (action == MenuAction::FRONTLIGHT) {
       GUI.setCheckboxRow(menuRowItems[i], Frontlight.isOn());
+    } else if (action == MenuAction::TOGGLE_LATER_FAVORITE) {
+      const bool favorite = LATER_READING.isFavorite(laterArticleId);
+      GUI.setCheckboxRow(menuRowItems[i], favorite);
+      menuRowItems[i].label = later::uiText(favorite ? later::UiText::Unfavorite : later::UiText::Favorite);
     }
   }
 

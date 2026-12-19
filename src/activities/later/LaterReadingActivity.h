@@ -4,13 +4,13 @@
 #include <vector>
 
 #include "activities/UiTabListActivity.h"
-#include "components/OptionPopup.h"
 #include "later/LaterReadingStore.h"
 
 class LaterReadingActivity final : public UiTabListActivity {
  public:
   LaterReadingActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool cleanInitialRefresh = false);
   void resumeAt(std::string_view id) { resumeArticleId_ = id; }
+  void reportReaderOpenFailure() { readerOpenFailed_ = true; }
   void onEnter() override;
   void prepareForSleep() override;
   void onExit() override;
@@ -44,10 +44,6 @@ class LaterReadingActivity final : public UiTabListActivity {
   void openArticle(int index, bool openBody);
   void runLongPressAction(uint8_t action);
   void rebuildRows();
-  void showSettings();
-  void showCategories();
-  void applySetting(bool saved, bool resetSelection);
-  void showSyncConfirmation();
   void startSync();
   void runSync();
   void shutdownWifi();
@@ -59,8 +55,6 @@ class LaterReadingActivity final : public UiTabListActivity {
   bool categoryOpen_ = false;
   bool recentAscending_ = false;
   bool favoriteAscending_ = false;
-  OptionPopup popup_;
-  bool actionsActive_ = false;
   std::string filterSummary_;
   std::vector<std::string> subtitles_;
   std::vector<freeink::ui::ListItem> rows_;
@@ -68,7 +62,9 @@ class LaterReadingActivity final : public UiTabListActivity {
   std::string resumeArticleId_;
   std::string statusMessage_;
   std::string syncDetail_;
+  bool readerOpenFailed_ = false;
   bool busy_ = false;
   bool syncCompleted_ = false;
+  bool syncAwaitingWifi_ = false;
   bool syncResultVisible_ = false;
 };

@@ -18,8 +18,8 @@ class HttpDownloader {
 
   static DownloadError downloadToFile(const std::string& url, const std::string& destPath,
                                       std::function<void(size_t, size_t)> = nullptr, const bool* = nullptr,
-                                      const std::string& = "", const std::string& = "",
-                                      const std::vector<Header>& = {}, bool = false, size_t maxBytes = 0) {
+                                      const std::string& = "", const std::string& = "", const std::vector<Header>& = {},
+                                      bool = false, size_t maxBytes = 0) {
     const size_t marker = url.find("/main/");
     if (marker == std::string::npos) return HTTP_ERROR;
     const std::string relative = url.substr(marker + 6);

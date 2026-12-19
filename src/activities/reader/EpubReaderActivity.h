@@ -97,6 +97,8 @@ class EpubReaderActivity final : public ReaderActivity {
   // use), for enum rows: font size / line spacing / alignment / orientation /
   // auto page turn. Toggle rows stay one-tap toggles, as in Settings.
   OptionPopup overlayPopup;
+  bool pendingLaterLanguageReload = false;
+  int8_t previousLaterEnglish = -1;
   // True while a clean-page snapshot (renderer.storeBwBuffer) backs the open
   // overlay, letting panel->toolbar steps restore the page without a full
   // re-render. Discarded on close / whenever the page under the overlay changes.
@@ -187,7 +189,8 @@ class EpubReaderActivity final : public ReaderActivity {
   void rememberCurrentContentOffset();
   bool saveProgress(int spineIndex, int currentPage, int pageCount);
   void jumpToPercent(int percent);
-  void onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction action);
+  void onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction action, int8_t previousEnglish = -1);
+  void reloadLaterLanguageView(int8_t previousEnglish);
   int currentTocIndex() const;
   // Live section position, or the values cached before a child screen
   // released the section.
@@ -253,12 +256,15 @@ class EpubReaderActivity final : public ReaderActivity {
   // date unverified); OK exits, "Sync time" (when offered) verifies the
   // clock over Wi-Fi and reopens the book.
   OptionPopup loadFailurePopup;
+  std::atomic<bool> menuMemoryFailure{false};
   // Protection error captured by loadBook() for handleLoadFailure(); the
   // failed Epub itself does not outlive loadBook().
   std::string loadProtectionError;
 
   bool loadBook() override;
   bool handleLoadFailure() override;
+  void onSuccessfulLoad() override;
+  void showMenuMemoryFailure();
   // Wi-Fi join + SNTP for a loan whose date could not be verified, then a
   // clean re-open of the book.
   void beginLoanTimeSync();

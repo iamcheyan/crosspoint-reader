@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
+#include <FontCacheManager.h>
 #include <FreeInkUIIcon.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
@@ -447,6 +448,10 @@ bool PluginCatalogActivity::loadBrowseListIndex(int& status) {
 
   String response;
   std::string url;
+  if (auto* fontCache = renderer.getFontCacheManager()) {
+    RenderLock lock(*this);
+    fontCache->releaseSdFontCaches();
+  }
   const auto run = [&] {
     url = substituted(manifest.browseListsUrl, nullptr);
     return pluginhttp::request(session.get(), url, "GET", "", substitutedHeaders(manifest.listsHeaders, nullptr),
@@ -588,6 +593,10 @@ PluginCatalogActivity::PluginCatalogActivity(GfxRenderer& renderer, MappedInputM
 PluginCatalogActivity::~PluginCatalogActivity() = default;
 
 int PluginCatalogActivity::apiRequest(const pluginhttp::RequestSpec& req, String& out) {
+  if (auto* fontCache = renderer.getFontCacheManager()) {
+    RenderLock lock(*this);
+    fontCache->releaseSdFontCaches();
+  }
   return pluginhttp::request(session.get(), req.url, req.method, req.body, req.headers, out, MAX_API_RESPONSE);
 }
 
@@ -875,6 +884,10 @@ bool PluginCatalogActivity::fetchBrowseResponse() {
       return false;
     }
     if (browseCurrentUrl.empty()) browseCurrentUrl = substituted(manifest.browseReq.url, nullptr);
+  }
+  if (auto* fontCache = renderer.getFontCacheManager()) {
+    RenderLock lock(*this);
+    fontCache->releaseSdFontCaches();
   }
   const auto run = [&] {
     const pluginhttp::RequestSpec req = {
@@ -1295,7 +1308,12 @@ void PluginCatalogActivity::downloadItem(const int itemIndex) {
   }
   requestUpdateAndWait();
   downloadFailure.clear();
-  const auto result = manifest.isBundle() && !item.files.empty() ? downloadBundle(item) : downloadBook(item);
+  HttpDownloader::DownloadError result;
+  {
+    TransferInputOwner inputOwner(*this);
+    result = manifest.isBundle() && !item.files.empty() ? downloadBundle(item) : downloadBook(item);
+  }
+  if (finishDownloadHomeIfRequested(result)) return;
   session.reset();
   const std::string selectedId = std::move(item.id);
   item = {};
@@ -1341,18 +1359,98 @@ HttpDownloader::DownloadError PluginCatalogActivity::downloadBundle(const Item& 
       subdir.find('\\') != std::string::npos || subdir.front() == '/') {
     return HttpDownloader::FILE_ERROR;
   }
+  for (size_t start = 0; start < subdir.size();) {
+    const size_t end = subdir.find('/', start);
+    const size_t stop = end == std::string::npos ? subdir.size() : end;
+    const char* first = subdir.data() + start;
+    const char* last = subdir.data() + stop;
+    if (first == last || *first == ' ' || last[-1] == ' ' || last[-1] == '.' ||
+        protectedpaths::isShortAlias(first, last))
+      return HttpDownloader::FILE_ERROR;
+    if (end == std::string::npos) break;
+    start = end + 1;
+    if (start == subdir.size()) return HttpDownloader::FILE_ERROR;
+  }
   std::string root = downloadDir();
   while (!root.empty() && root.back() == '/') root.pop_back();
   std::string dir;
-  if (PluginLocations::shouldReuseInstalledBundleDir(root, subdir)) {
-    dir = PluginLocations::findPluginDir(subdir.c_str());
+  const bool pluginBundle = PluginLocations::shouldReuseInstalledBundleDir(root, subdir);
+  if (pluginBundle) {
+    dir = PluginLocations::findPluginDirOnDisk(subdir.c_str());
+    const auto hasFile = [&dir](const char* name) {
+      const std::string path = dir + "/" + name;
+      if (!Storage.exists(path.c_str())) return false;
+      HalFile file = Storage.open(path.c_str());
+      return file && !file.isDirectory();
+    };
+    if (!dir.empty() && !hasFile("plugin.js") && !hasFile("device.json") && !hasFile("manifest.json") &&
+        !hasFile(PluginLocations::INSTALL_MARKER)) {
+      LOG_ERR("PCAT", "bundle target is not a plugin: %s", dir.c_str());
+      return HttpDownloader::FILE_ERROR;
+    }
   }
   if (dir.empty()) {
     dir = root;
     dir += '/';
     dir += subdir;
   }
-  if (Storage.exists(dir.c_str())) {
+  // Validate the complete namespace before creating or removing anything. FAT
+  // is case-insensitive and accepts aliases and trimmed component names.
+  // Keep `paths` scoped to preflight so its strings are freed before TLS downloads.
+  const std::string marker = dir + "/" + PluginLocations::INSTALL_MARKER;
+  {
+    std::vector<std::string> paths;
+    const char* suffixes[] = {"", ".new", ".part", ".bak", ".new.part", ".new.bak"};
+    paths.reserve(item.files.size() * 6 + (pluginBundle ? 3 : 0));
+    if (pluginBundle) {
+      const char* markerSuffixes[] = {"", ".tmp", ".bak"};
+      for (const auto* suffix : markerSuffixes) {
+        const std::string reserved = marker + suffix;
+        if (Storage.exists(reserved.c_str())) {
+          LOG_ERR("PCAT", "bundle requires manual recovery: %s", dir.c_str());
+          return HttpDownloader::FILE_ERROR;
+        }
+        paths.push_back(reserved);
+      }
+    }
+    for (const auto& entry : item.files) {
+      std::string rel = entry;
+      while (!rel.empty() && rel.front() == '/') rel.erase(rel.begin());
+      if (rel.empty() || rel.find('\\') != std::string::npos || !protectedpaths::isPluginPath(dir + "/" + rel))
+        return HttpDownloader::FILE_ERROR;
+      size_t start = 0;
+      while (start < rel.size()) {
+        const size_t end = rel.find('/', start);
+        const size_t stop = end == std::string::npos ? rel.size() : end;
+        const char* first = rel.data() + start;
+        const char* last = rel.data() + stop;
+        if (first == last || *first == ' ' || last[-1] == ' ' || last[-1] == '.' ||
+            protectedpaths::isShortAlias(first, last))
+          return HttpDownloader::FILE_ERROR;
+        if (end == std::string::npos) break;
+        start = end + 1;
+        if (start == rel.size()) return HttpDownloader::FILE_ERROR;
+      }
+      const std::string dest = dir + "/" + rel;
+      if (Storage.exists(dest.c_str())) {
+        HalFile existing = Storage.open(dest.c_str());
+        if (!existing || existing.isDirectory()) return HttpDownloader::FILE_ERROR;
+      }
+      for (const char* suffix : suffixes) {
+        const std::string candidate = dest + suffix;
+        for (const auto& path : paths) {
+          const size_t n = std::min(path.size(), candidate.size());
+          if (strncasecmp(path.c_str(), candidate.c_str(), n) == 0 &&
+              (path.size() == candidate.size() || path[n] == '/' || candidate[n] == '/'))
+            return HttpDownloader::FILE_ERROR;
+        }
+        if (*suffix && Storage.exists(candidate.c_str())) return HttpDownloader::FILE_ERROR;
+        paths.push_back(candidate);
+      }
+    }
+  }
+  const bool createdDir = !Storage.exists(dir.c_str());
+  if (!createdDir) {
     HalFile target = Storage.open(dir.c_str());
     if (!target || !target.isDirectory()) {
       LOG_ERR("PCAT", "bundle target is not a directory: %s", dir.c_str());
@@ -1370,12 +1468,15 @@ HttpDownloader::DownloadError PluginCatalogActivity::downloadBundle(const Item& 
   // installed plugin/theme as it was (a half-installed folder would show up
   // broken in the next discovery scan).
   std::vector<std::string> staged;  // final destinations with a complete .new
+  std::vector<std::string> createdParents;
   staged.reserve(total);
+  createdParents.reserve(total);
   bool complete = false;
   ScopedCleanup rollback{[&] {
     if (complete) return;
     for (const auto& path : staged) Storage.remove((path + ".new").c_str());
-    Storage.rmdir(dir.c_str());  // only succeeds when the folder is empty (a fresh install)
+    for (auto it = createdParents.rbegin(); it != createdParents.rend(); ++it) Storage.rmdir(it->c_str());
+    if (createdDir) Storage.rmdir(dir.c_str());
   }};
   for (size_t i = 0; i < total; i++) {
     std::string rel = item.files[i];
@@ -1391,7 +1492,16 @@ HttpDownloader::DownloadError PluginCatalogActivity::downloadBundle(const Item& 
     const size_t slash = dest.find_last_of('/');
     if (slash != std::string::npos) {
       const std::string parent = dest.substr(0, slash);
-      if (!Storage.exists(parent.c_str())) Storage.mkdir(parent.c_str());
+      for (size_t end = dir.size(); end < parent.size();) {
+        const auto next = parent.find('/', end + 1);
+        const std::string component = parent.substr(0, next);
+        if (!Storage.exists(component.c_str())) {
+          if (!Storage.mkdir(component.c_str())) return HttpDownloader::FILE_ERROR;
+          createdParents.push_back(component);
+        }
+        if (next == std::string::npos) break;
+        end = next;
+      }
     }
     const auto result = downloadFile(pluginhttp::escapeUrl(base + rel), dest + ".new");
     if (result != HttpDownloader::OK) {
@@ -1400,8 +1510,23 @@ HttpDownloader::DownloadError PluginCatalogActivity::downloadBundle(const Item& 
     }
     staged.push_back(dest);
   }
-  // ponytail: a failed swap mid-loop leaves a mixed old/new bundle; a
-  // directory-level swap would close that, at the cost of copying the tree.
+  // Last safe cancellation point before the bundle's commit begins.
+  if (pollDownloadInput()) return HttpDownloader::ABORTED;
+  // A plugin discovery scan must never load a partially swapped bundle.
+  // The marker survives a power loss or failed swap and is cleared only after
+  // all files have been published. Non-plugin bundles do not use this marker.
+  // Recheck just before commit in case another operation created a marker
+  // while the bundle was downloading.
+  if (pluginBundle && (Storage.exists(marker.c_str()) || Storage.exists((marker + ".tmp").c_str()) ||
+                       Storage.exists((marker + ".bak").c_str()))) {
+    LOG_ERR("PCAT", "bundle requires manual recovery: %s", dir.c_str());
+    return HttpDownloader::FILE_ERROR;
+  }
+  if (pluginBundle) {
+    if (!Storage.writeFile(marker.c_str(), String("installing"))) return HttpDownloader::FILE_ERROR;
+    // Remove old in-memory subscriptions before touching any installed file.
+    pluginevents::refreshSubscriptions();
+  }
   for (size_t i = 0; i < staged.size(); i++) {
     if (!Storage.replaceFile((staged[i] + ".new").c_str(), staged[i].c_str())) {
       LOG_ERR("PCAT", "bundle swap failed: %s", staged[i].c_str());
@@ -1410,6 +1535,7 @@ HttpDownloader::DownloadError PluginCatalogActivity::downloadBundle(const Item& 
       return HttpDownloader::FILE_ERROR;
     }
   }
+  if (pluginBundle && !Storage.remove(marker.c_str())) return HttpDownloader::FILE_ERROR;
   complete = true;
   emitBookDownloaded(manifestPath, staged.empty() ? "" : staged.front(), item.title);
   // Bundles are how plugins install (plugin-store); pick up any new event
@@ -1801,18 +1927,64 @@ void PluginCatalogActivity::showItemDetails(const int itemIndex) {
   if (!details.author.empty()) spec.author = std::string(tr(STR_AUTHOR)) + ": " + details.author;
   if (!details.repository.empty()) spec.source = std::string(tr(STR_REPOSITORY)) + ": " + details.repository;
   if (!details.detailsUrl.empty()) {
-    String response;
-    std::string url = substituted(details.detailsUrl, &item);
-    UrlUtils::resolveServerPath(url, substituted(activeBrowseUrl(), nullptr));
-    const int status = pluginhttp::request(session.get(), url, "GET", "", {}, response, MAX_ITEM_DETAILS_RESPONSE);
     const bool html = details.detailsFormat == "html";
-    if (status < 200 || status >= 300 || response.length() == 0) {
-      LOG_INF("PCAT", "item details fetch failed: HTTP %d", status);
-    } else if (html || details.detailsFormat.empty() || details.detailsFormat == "text") {
-      spec.description.assign(response.c_str(), response.length());
-      spec.descriptionHtml = html;
-    } else {
+    const bool supported = html || details.detailsFormat.empty() || details.detailsFormat == "text";
+    if (!supported) {
       LOG_INF("PCAT", "unsupported item details format: %s", details.detailsFormat.c_str());
+    } else {
+      if (auto* fontCache = renderer.getFontCacheManager()) {
+        RenderLock lock(*this);
+        fontCache->releaseSdFontCaches();
+      }
+      std::string url = substituted(details.detailsUrl, &item);
+      UrlUtils::resolveServerPath(url, substituted(activeBrowseUrl(), nullptr));
+      bool complete = false;
+      bool truncated = false;
+      const int status = pluginhttp::requestStream(
+          session.get(), url, "GET", "", {},
+          [&](const int st, const pluginhttp::Headers&, const long contentLength) {
+            if (st < 200 || st >= 300) return false;
+            if (contentLength > static_cast<long>(MAX_ITEM_DETAILS_RESPONSE)) {
+              truncated = true;
+              return false;
+            }
+            if (contentLength > 0) {
+              const size_t target = static_cast<size_t>(contentLength);
+              if (ESP.getMaxAllocHeap() < target + 1024) {
+                truncated = true;
+                return false;
+              }
+              spec.description.reserve(target);
+            }
+            return true;
+          },
+          [&](const uint8_t* data, const size_t len) {
+            if (len > MAX_ITEM_DETAILS_RESPONSE - spec.description.size()) {
+              truncated = true;
+              return false;
+            }
+            const size_t needed = spec.description.size() + len;
+            if (needed > spec.description.capacity()) {
+              // Grow in bounded 4 KB steps capped at MAX_ITEM_DETAILS_RESPONSE
+              // to avoid 16 KB -> 32 KB geometric overshoot and OOM aborts.
+              const size_t target =
+                  std::min(MAX_ITEM_DETAILS_RESPONSE, std::max(needed, spec.description.capacity() + 4096));
+              if (ESP.getMaxAllocHeap() < target + 1024) {
+                truncated = true;
+                return false;
+              }
+              spec.description.reserve(target);
+            }
+            spec.description.append(reinterpret_cast<const char*>(data), len);
+            return true;
+          },
+          complete);
+      if (status < 200 || status >= 300 || !complete || truncated || spec.description.empty()) {
+        LOG_INF("PCAT", "item details fetch failed: HTTP %d", status);
+        std::string().swap(spec.description);
+      } else {
+        spec.descriptionHtml = html;
+      }
     }
   }
   if (spec.description.empty()) spec.description = std::move(details.description);

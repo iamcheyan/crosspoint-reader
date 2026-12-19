@@ -1,5 +1,8 @@
 #pragma once
+#include <strings.h>
+
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -14,7 +17,7 @@ inline constexpr const char* INSTALL_MARKER = ".installing";
 
 inline bool isPluginRoot(const std::string& dir) {
   for (size_t i = 0; i < ROOT_COUNT; i++) {
-    if (dir == ROOTS[i]) return true;
+    if (dir.size() == std::strlen(ROOTS[i]) && strncasecmp(dir.c_str(), ROOTS[i], dir.size()) == 0) return true;
   }
   return false;
 }

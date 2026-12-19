@@ -128,6 +128,8 @@ class FontDownloadActivity final : public UiListActivity {
   // Set when the cancel came from the home gesture (consumed by the download
   // callback's own input pump); exit to home after the abort unwinds.
   bool goHomeRequested_ = false;
+  bool x3TransferShortTap_ = false;
+  bool pollTransferInput();
 
   // Reused by the visible-row provider; no per-family presentation arrays.
   char rowValue_[32]{};
@@ -160,8 +162,12 @@ class FontDownloadActivity final : public UiListActivity {
   void clearManifest();
   bool fontsSuspended_ = false;
   bool autoStartPending_ = false;
+  bool manifestAvailable_ = false;
+  bool autoFamilyConflict_ = false;
+  bool fontFilesNeedCheck_ = false;
   void suspendFontsForMutation(const char* familyName);
-  void downloadFamily(ManifestFamily& family, bool preserveExistingFiles = false);
+  void restoreSuspendedFonts();
+  void downloadFamily(ManifestFamily& family);
   void selectAutoFamilyForReading();
   void showFontActions(int familyIndex);
   void useFamily(int familyIndex);

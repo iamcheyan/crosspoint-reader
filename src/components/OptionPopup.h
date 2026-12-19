@@ -30,6 +30,7 @@ class OptionPopup {
             std::function<void(int)> onSelect) {
     title = I18N.get(titleId);
     headline.clear();
+    message.clear();
     ownedStrings.resize(optionCount);
     for (int i = 0; i < optionCount; i++) {
       ownedStrings[i] = I18N.get(optionIds[i]);
@@ -39,34 +40,27 @@ class OptionPopup {
 
   void show(const char* titleStr, const char* const* options, int optionCount, int currentIndex,
             std::function<void(int)> onSelect) {
-    title = titleStr;
-    headline.clear();
-    ownedStrings.resize(optionCount);
-    for (int i = 0; i < optionCount; i++) {
-      ownedStrings[i] = options[i];
-    }
-    activate(currentIndex, std::move(onSelect));
+    showWithExtras(titleStr, nullptr, nullptr, options, optionCount, currentIndex, std::move(onSelect));
   }
 
   // As above, plus a subject line inside the dialog (a book or event title).
   // It wraps to several lines under the caption; the dialog grows to fit.
   void show(const char* titleStr, const char* headlineStr, const char* const* options, int optionCount,
             int currentIndex, std::function<void(int)> onSelect) {
-    show(titleStr, options, optionCount, currentIndex, std::move(onSelect));
-    headline = headlineStr ? headlineStr : "";
+    showWithExtras(titleStr, headlineStr, nullptr, options, optionCount, currentIndex, std::move(onSelect));
   }
 
   // Message dialog: a wrapped body under the (optional) title, like the
   // Wi-Fi forget-network prompt. Pass an empty title for a message-only look.
   void showMessage(const char* titleStr, const char* messageStr, const char* const* options, int optionCount,
                    int currentIndex, std::function<void(int)> onSelect) {
-    show(titleStr, options, optionCount, currentIndex, std::move(onSelect));
-    message = messageStr ? messageStr : "";
+    showWithExtras(titleStr, nullptr, messageStr, options, optionCount, currentIndex, std::move(onSelect));
   }
 
   void show(StrId titleId, std::vector<std::string> options, int currentIndex, std::function<void(int)> onSelect) {
     title = I18N.get(titleId);
     headline.clear();
+    message.clear();
     ownedStrings = std::move(options);
     activate(currentIndex, std::move(onSelect));
   }
@@ -317,6 +311,18 @@ class OptionPopup {
     if (callback) callback(selectedIndex.load());
   }
 
+  void showWithExtras(const char* titleStr, const char* headlineStr, const char* messageStr, const char* const* options,
+                      int optionCount, int currentIndex, std::function<void(int)> onSelect) {
+    title = titleStr ? titleStr : "";
+    headline = headlineStr ? headlineStr : "";
+    message = messageStr ? messageStr : "";
+    ownedStrings.resize(optionCount);
+    for (int i = 0; i < optionCount; i++) {
+      ownedStrings[i] = options[i];
+    }
+    activate(currentIndex, std::move(onSelect));
+  }
+
   void activate(int currentIndex, std::function<void(int)> onSelect) {
     const int count = static_cast<int>(ownedStrings.size());
     selectedIndex = currentIndex >= 0 && currentIndex < count ? currentIndex : 0;
@@ -325,12 +331,11 @@ class OptionPopup {
     pendingScroll = 0;
     followSelection = true;
     onSelectCallback = std::move(onSelect);
-    message.clear();
     uiReady = false;
     active = count > 0;
   }
 
-  bool active = false;
+  std::atomic<bool> active{false};
   std::string title;
   std::string headline;
   std::string message;

@@ -67,6 +67,20 @@ class CatalogActivity : public UiListActivity {
   void launchWifiSelection();
   void launchSearch();
   void beginDownload(const std::string& title);
+  // Nested file transfers share the transaction's gesture owner.
+  class TransferInputOwner {
+   public:
+    explicit TransferInputOwner(CatalogActivity& activity);
+    ~TransferInputOwner();
+    TransferInputOwner(const TransferInputOwner&) = delete;
+    TransferInputOwner& operator=(const TransferInputOwner&) = delete;
+
+   private:
+    CatalogActivity& activity;
+    bool ownsInput;
+  };
+  bool finishDownloadHomeIfRequested(HttpDownloader::DownloadError result);
+  bool pollDownloadInput();
   // `detail` (e.g. "HTTP 404") follows the failure message when not empty.
   void finishDownload(HttpDownloader::DownloadError result, const std::string& detail = {});
   // postBody non-null turns the transfer into a POST of that body (e.g. an
@@ -84,6 +98,8 @@ class CatalogActivity : public UiListActivity {
   static void onSearchEvent(const freeink::ui::ActionEvent&, void* user);
   static void onCancelEvent(const freeink::ui::ActionEvent&, void* user);
   void onDownloadProgress(size_t downloaded, size_t total);
+  bool transferInputOwned = false;
+  void releaseTransferInput();
   // Download input consumes home gestures before ActivityManager sees them.
   bool goHomeAfterCancel = false;
   bool searchPending = false;  // NavPrevious pressed on a searchable top row

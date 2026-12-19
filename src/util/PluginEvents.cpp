@@ -273,6 +273,7 @@ struct DrainManifest {
 // False only when device.json cannot be read or parsed; a manifest that parses
 // but declares no runnable handlers returns true with out.handlers empty.
 bool loadDrainManifest(const Subscriber& sub, DrainManifest& out) {
+  if (PluginLocations::isPluginQuarantined(sub.dir)) return false;
   std::string raw;
   if (!Storage.readFileToString("PEVT", std::string(sub.dir) + "/device.json", MAX_MANIFEST_SIZE, raw)) return false;
   // Filtered parse: the drain runs at the heap-worst moments (sleep entry,

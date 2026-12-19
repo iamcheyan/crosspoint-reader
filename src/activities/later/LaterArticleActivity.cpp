@@ -27,11 +27,29 @@ LaterArticleActivity::LaterArticleActivity(GfxRenderer& renderer, MappedInputMan
       article_(std::move(article)),
       jsonPath_(std::move(jsonPath)) {}
 
+void LaterArticleActivity::setPreparedSwitch(std::string target, std::string previous, int8_t english, int8_t ruby) {
+  preparedTarget_ = std::move(target);
+  preparedPrevious_ = std::move(previous);
+  preparedEnglish_ = english;
+  preparedRuby_ = ruby;
+}
+
 void LaterArticleActivity::onEnter() {
-  rebuildRows();
+  // On X3 this activity is only a navigation bridge; skip allocating duplicate
+  // list strings unless the menu UI is actually shown.
+  if (!(gpio.deviceIsX3() && (openBody_ || !preparedTarget_.empty()))) rebuildRows();
   UiListActivity::onEnter();
-  // Keep this activity as the article controls when returning from the body.
-  if (openBody_) openView(later::ArticleView::Body);
+  if (!preparedTarget_.empty()) {
+    openPreparedView(preparedTarget_, preparedPrevious_, preparedEnglish_, false, false, preparedRuby_);
+  } else if (openBody_) {
+    openView(later::ArticleView::Body);
+  }
+}
+
+void LaterArticleActivity::render(RenderLock&& lock) {
+  // On X3 this activity is only a navigation bridge, never an article menu.
+  if (gpio.deviceIsX3() && (openBody_ || !preparedTarget_.empty())) return;
+  UiListActivity::render(std::move(lock));
 }
 
 int LaterArticleActivity::listCount() const { return static_cast<int>(rows_.size()); }
@@ -126,6 +144,11 @@ void LaterArticleActivity::openView(const later::ArticleView view) {
     std::string error;
     if (!later::buildArticleEpub(jsonPath_, epubPath, view, ruby, languageCode, error)) {
       LOG_ERR("LATER", "EPUB generation failed: %s", error.c_str());
+      if (gpio.deviceIsX3() && openBody_) {
+        setResult(ReaderOpenFailure{});
+        finish();
+        return;
+      }
       {
         RenderLock lock(*this);
         message_ = error == "translation-unavailable"   ? later::uiText(later::UiText::TranslationUnavailable)
@@ -140,23 +163,77 @@ void LaterArticleActivity::openView(const later::ArticleView view) {
   openPreparedView(epubPath);
 }
 
-void LaterArticleActivity::openPreparedView(const std::string& path) {
+void LaterArticleActivity::openPreparedView(const std::string& path, const std::string& recoveryPath,
+                                            const int8_t recoveryEnglish, const bool restored,
+                                            const bool settingsFailure, const int8_t recoveryRuby) {
+  auto restorePrevious = [this, &recoveryPath, recoveryEnglish, recoveryRuby] {
+    bool saved = true;
+    {
+      RenderLock lock(*this);
+      if (recoveryEnglish >= 0) saved = LATER_READING.setTranslationEnglish(recoveryEnglish == 1);
+      if (recoveryRuby >= 0) saved = LATER_READING.setRubyEnabled(recoveryRuby == 1) && saved;
+    }
+    openPreparedView(recoveryPath, {}, -1, true, !saved);
+  };
   auto reader = ReaderActivity::create(renderer, mappedInput, path, false);
   if (!reader) {
     LOG_ERR("LATER", "Unable to allocate reader for article view");
+    if (!recoveryPath.empty()) {
+      restorePrevious();
+      return;
+    }
+    if (!preparedTarget_.empty()) {
+      activityManager.returnFromStandaloneArticle(article_.id, true);
+      return;
+    }
+    if (gpio.deviceIsX3()) {
+      setResult(ReaderOpenFailure{});
+      finish();
+      return;
+    }
     {
       RenderLock lock(*this);
       message_ = later::uiText(later::UiText::EpubFailed);
+      rebuildRows();
     }
     requestUpdate();
     return;
   }
   reader->setArticleParent();
-  startActivityForResult(std::move(reader), [this](const ActivityResult& result) {
+  if (restored) reader->setRestoredViewFailure(settingsFailure);
+  startActivityForResult(std::move(reader), [this, recoveryPath, recoveryEnglish,
+                                             recoveryRuby](const ActivityResult& result) {
     // A view switch replaces only the reader, not the article/list stack.
     if (std::holds_alternative<FilePathResult>(result.data)) {
-      openPreparedView(std::get<FilePathResult>(result.data).path);
+      const auto& next = std::get<FilePathResult>(result.data);
+      openPreparedView(next.path, next.recoveryPath, next.recoveryEnglish, false, false, next.recoveryRuby);
+      return;
     }
+    if (std::holds_alternative<ReaderOpenFailure>(result.data) && !recoveryPath.empty()) {
+      bool saved = true;
+      {
+        RenderLock lock(*this);
+        if (recoveryEnglish >= 0) saved = LATER_READING.setTranslationEnglish(recoveryEnglish == 1);
+        if (recoveryRuby >= 0) saved = LATER_READING.setRubyEnabled(recoveryRuby == 1) && saved;
+      }
+      openPreparedView(recoveryPath, {}, -1, true, !saved);
+      return;
+    }
+    if (!preparedTarget_.empty()) {
+      activityManager.returnFromStandaloneArticle(article_.id, std::holds_alternative<ReaderOpenFailure>(result.data));
+      return;
+    }
+    if (gpio.deviceIsX3()) {
+      if (std::holds_alternative<ReaderOpenFailure>(result.data)) setResult(ReaderOpenFailure{});
+      finish();
+      return;
+    }
+    {
+      RenderLock lock(*this);
+      if (std::holds_alternative<ReaderOpenFailure>(result.data)) message_ = later::uiText(later::UiText::EpubFailed);
+      rebuildRows();
+    }
+    requestUpdate();
   });
 }
 

@@ -50,6 +50,15 @@ class ActivityManager {
   std::unique_ptr<Activity> pendingActivity;
   enum class PendingAction { None, Push, Pop, Replace, ReplaceForSleep };
   PendingAction pendingAction = PendingAction::None;
+  // Standalone article readers release their EPUB before allocating the library.
+  std::string pendingLaterArticleId;
+  bool pendingLaterReaderFailure = false;
+  bool pendingLaterAfterExit = false;
+  std::string retryLaterArticleId;
+  bool retryLaterReaderFailure = false;
+  bool retryLaterPending = false;
+  bool retryLaterNeedsDisplay = false;
+  std::atomic<bool> laterActivityEntering{false};
 
   // Task to render and display the activity
   TaskHandle_t renderTaskHandle = nullptr;
@@ -92,7 +101,11 @@ class ActivityManager {
   void goToSettings(SettingsSection openSection = SettingsSection::End);
   void goToFileBrowser(std::string path = {});
   void goToLibrary();
-  void goToLaterReading(std::string_view articleId = {}, bool cleanInitialRefresh = false);
+  bool goToLaterReading(std::string_view articleId = {}, bool cleanInitialRefresh = false,
+                        bool readerOpenFailed = false);
+  void returnFromStandaloneArticle(std::string_view articleId, bool readerOpenFailed);
+  bool switchStandaloneArticle(std::string target, std::string previous, int8_t english, int8_t ruby);
+  void deferLaterRetry(std::string_view articleId, bool readerOpenFailed);
   void goToBrowser();
   void goToPlugins();
   void goToReader(std::string path, bool allowFastInitialRefresh = false);
@@ -111,6 +124,8 @@ class ActivityManager {
 
   bool preventAutoSleep() const;
   bool requiresExclusiveStorageLoop() const;
+  // The gesture must not own input in raw-remapping or blocking input pumps.
+  bool allowsX3HomeGesture() const;
   bool isReaderActivity() const;
   // Bluetooth page turner (lib/BlePageTurner): the book in front, whether it has painted a page, and
   // a page or chapter turn from a remote. False when no book in front took the turn.

@@ -1,9 +1,9 @@
-#include "LaterReadingCore.h"
-
 #include <gtest/gtest.h>
 
 #include <string>
 #include <vector>
+
+#include "LaterReadingCore.h"
 
 namespace {
 
@@ -33,8 +33,9 @@ TEST(LaterReadingConfig, DefaultsUseCanonicalPublicRepository) {
 TEST(LaterReadingConfig, ParsesDotenvAndIgnoresWifiKeys) {
   later::RepoConfig config;
   std::string error;
-  const std::string env = "# SD config\nWIFI_SSID=home\nLATER_READING_REPO=\"https://github.com/example/daily/\"\n"
-                          "LATER_READING_REF=release/v2\n";
+  const std::string env =
+      "# SD config\nWIFI_SSID=home\nLATER_READING_REPO=\"https://github.com/example/daily/\"\n"
+      "LATER_READING_REF=release/v2\n";
   ASSERT_TRUE(later::parseRepoConfig(env, config, error)) << error;
   EXPECT_EQ(config.owner, "example");
   EXPECT_EQ(config.repository, "daily");
@@ -42,11 +43,11 @@ TEST(LaterReadingConfig, ParsesDotenvAndIgnoresWifiKeys) {
 }
 
 TEST(LaterReadingConfig, RejectsUnsafeRepositoryAndRefInputs) {
-  for (const std::string env : {"LATER_READING_REPO=http://github.com/a/b", "LATER_READING_REPO=https://user@example.org/a/b",
-                                "LATER_READING_REPO=https://github.com/a", "LATER_READING_REPO=https://github.com/a/../b",
-                                "LATER_READING_REPO=https://github.com/a/b?token=x", "LATER_READING_REPO=https://example.com/a/b",
-                                "LATER_READING_REPO=https://github.com/a/b\nLATER_READING_REF=../main",
-                                "LATER_READING_REF=main%2f.."}) {
+  for (const std::string env :
+       {"LATER_READING_REPO=http://github.com/a/b", "LATER_READING_REPO=https://user@example.org/a/b",
+        "LATER_READING_REPO=https://github.com/a", "LATER_READING_REPO=https://github.com/a/../b",
+        "LATER_READING_REPO=https://github.com/a/b?token=x", "LATER_READING_REPO=https://example.com/a/b",
+        "LATER_READING_REPO=https://github.com/a/b\nLATER_READING_REF=../main", "LATER_READING_REF=main%2f.."}) {
     later::RepoConfig config;
     std::string error;
     EXPECT_FALSE(later::parseRepoConfig(env, config, error)) << env;
@@ -55,9 +56,9 @@ TEST(LaterReadingConfig, RejectsUnsafeRepositoryAndRefInputs) {
 }
 
 TEST(LaterReadingPaths, RejectsTraversalAndUnsafeIds) {
-  for (const std::string path : {"../articles/x.json", "articles/../x.json", "articles/x/../../y.json", "articles/.json",
-                                 "articles/.hidden.json", "articles/a%2fb.json", "articles/a/b.json", "other/x.json",
-                                 "articles/x.txt", "articles/x.json/"}) {
+  for (const std::string path : {"../articles/x.json", "articles/../x.json", "articles/x/../../y.json",
+                                 "articles/.json", "articles/.hidden.json", "articles/a%2fb.json", "articles/a/b.json",
+                                 "other/x.json", "articles/x.txt", "articles/x.json/"}) {
     std::string id;
     EXPECT_FALSE(later::isValidArticlePath(path, id)) << path;
   }
@@ -78,9 +79,8 @@ TEST(LaterReadingPaths, ValidatesDatesAndCategories) {
 }
 
 TEST(LaterReadingFilters, SortsNewestFirstAndSupportsFavoritesAndCategory) {
-  const std::vector<later::ArticleSummary> articles = {article("a", "2026-12-01", "news"),
-                                                       article("b", "2026-12-03", "news"),
-                                                       article("c", "2026-12-02", "fairy-tale")};
+  const std::vector<later::ArticleSummary> articles = {
+      article("a", "2026-12-01", "news"), article("b", "2026-12-03", "news"), article("c", "2026-12-02", "fairy-tale")};
   auto order = later::filterArticleIndexes(articles, {"a"}, later::Filter::All, "");
   ASSERT_EQ(order.size(), 3u);
   EXPECT_EQ(order[0], 1u);
@@ -99,7 +99,8 @@ TEST(LaterReadingFilters, SortsNewestFirstAndSupportsFavoritesAndCategory) {
 
 TEST(LaterReadingFilters, LatestIsBoundedToTen) {
   std::vector<later::ArticleSummary> articles;
-  for (int i = 0; i < 14; ++i) articles.push_back(article("a" + std::to_string(i), "2026-01-" + std::to_string(i + 10), "news"));
+  for (int i = 0; i < 14; ++i)
+    articles.push_back(article("a" + std::to_string(i), "2026-01-" + std::to_string(i + 10), "news"));
   const auto order = later::filterArticleIndexes(articles, {}, later::Filter::Latest, "");
   ASSERT_EQ(order.size(), later::kLatestCount);
   EXPECT_EQ(articles[order.front()].id, "a13");

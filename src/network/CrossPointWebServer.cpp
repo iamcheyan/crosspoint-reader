@@ -2123,14 +2123,11 @@ bool CrossPointWebServer::readJsonBody(JsonDocument& out) const {
 }
 
 void CrossPointWebServer::sendJson(const JsonDocument& doc) const {
-  String out;
-  if (!out.reserve(measureJson(doc))) {
-    LOG_ERR("WEB", "OOM: JSON response");
-    server->send(503, "application/json", "{\"error\":\"out of memory\"}");
-    return;
-  }
-  serializeJson(doc, out);
-  server->send(200, "application/json", out);
+  server->setContentLength(CONTENT_LENGTH_UNKNOWN);
+  server->send(200, "application/json", "");
+  ChunkedReply reply(*server);
+  serializeJson(doc, reply);
+  reply.end();
 }
 
 bool CrossPointWebServer::rejectIfPluginsDisabled() const {
@@ -2155,11 +2152,31 @@ void CrossPointWebServer::handlePluginList() const {
     obj["mount"] = "settings";  // default mount point
     obj["hasPluginJs"] = e.hasPluginJs;
     const auto readMetadata = [&](const char* filename) {
-      std::string raw;
       const size_t maxBytes = strcmp(filename, "manifest.json") == 0 ? 64 * 1024 : 8192;
-      if (!Storage.readFileToString("WEB", e.dir + "/" + filename, maxBytes, raw)) return;
+      HalFile file;
+      if (!Storage.openFileForRead("WEB", e.dir + "/" + filename, file)) return;
+      if (file.size() > maxBytes) {
+        file.close();
+        return;
+      }
+      struct FileReader {
+        HalFile& file;
+        uint8_t buffer[256];
+        int pos = 0;
+        int count = 0;
+        int read() {
+          if (pos >= count) {
+            count = file.read(buffer, sizeof(buffer));
+            if (count <= 0) return -1;
+            pos = 0;
+          }
+          return buffer[pos++];
+        }
+      } reader{file, {}};
       JsonDocument metadata;
-      if (deserializeJson(metadata, raw, DeserializationOption::Filter(filter)) != DeserializationError::Ok) return;
+      const auto err = deserializeJson(metadata, reader, DeserializationOption::Filter(filter));
+      file.close();
+      if (err != DeserializationError::Ok) return;
       for (const char* field : {"title", "version", "author", "mount"}) {
         if (metadata[field].is<const char*>()) obj[field] = metadata[field].as<String>();
       }

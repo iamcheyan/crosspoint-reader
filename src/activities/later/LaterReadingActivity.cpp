@@ -1,6 +1,7 @@
 #include "LaterReadingActivity.h"
 
 #include <FontCacheManager.h>
+#include <FreeInkUIIcon.h>
 #include <GfxRenderer.h>
 #include <HalGPIO.h>
 #include <I18n.h>
@@ -14,6 +15,7 @@
 #include "../RenderLock.h"
 #include "LaterArticleActivity.h"
 #include "MappedInputManager.h"
+#include "WifiCredentialStore.h"
 #include "activities/network/WifiSelectionActivity.h"
 #include "components/UITheme.h"
 #include "components/icons/laterReadingIcons.h"
@@ -39,8 +41,6 @@ struct ListResume {
   char recentId[later::kMaxIdBytes + 1];
 };
 RTC_DATA_ATTR ListResume listResume{};
-constexpr later::UiText SCOPES[] = {later::UiText::FilterAll, later::UiText::FilterFavorites,
-                                    later::UiText::FilterLatest};
 
 }  // namespace
 
@@ -51,10 +51,18 @@ LaterReadingActivity::LaterReadingActivity(GfxRenderer& renderer, MappedInputMan
 }
 
 void LaterReadingActivity::onEnter() {
+  {
+    RenderLock lock(*this);
+    WIFI_STORE.loadFromFile();
+  }
   std::string error;
   const bool loadSucceeded = LATER_READING.load(error);
   if (!loadSucceeded) {
     statusMessage_ = I18N.getLanguage() == Language::ZH ? error : later::uiText(later::UiText::LoadFailed);
+  } else if (Storage.exists("/later-reading/current.txt.bak") || Storage.exists("/later-reading/state.json.bak")) {
+    statusMessage_ = I18N.getLanguage() == Language::ZH   ? "备份尚未恢复，请检查存储"
+                     : I18N.getLanguage() == Language::JA ? "バックアップを復元できません。ストレージを確認"
+                                                          : "Backup not restored; check storage";
   }
   const bool returningFromReader = gpio.deviceIsX3() && !resumeArticleId_.empty();
   const auto saved = listResume;
@@ -67,6 +75,12 @@ void LaterReadingActivity::onEnter() {
     favoriteAscending_ = saved.favoriteAscending;
     if (!returningFromReader && tab_ == 0 && saved.recentId[0]) resumeArticleId_ = saved.recentId;
   }
+  if (readerOpenFailed_) {
+    RenderLock lock(*this);
+    statusMessage_ = later::uiText(later::UiText::EpubFailed);
+    syncDetail_.clear();
+    syncResultVisible_ = true;
+  }
   rebuildRows();
   if (returningFromReader && (tab_ > 2 || (tab_ == 1 && !categoryOpen_) || initialSelection() == 0)) {
     tab_ = 0;
@@ -76,8 +90,7 @@ void LaterReadingActivity::onEnter() {
   if (saved.valid && gpio.deviceIsX3() && loadSucceeded)
     restoredSelection_ = std::clamp(saved.selection, 0, listCount());
   UiTabListActivity::onEnter();
-  // A standalone reader restored after sleep has no article parent on its stack.
-  if (returningFromReader && ringPos() > 0) openArticle(ringPos() - 1, false);
+  // X3 returns directly to the list, including when a reader was resumed after sleep.
 }
 
 void LaterReadingActivity::prepareForSleep() {
@@ -86,11 +99,23 @@ void LaterReadingActivity::prepareForSleep() {
   if (tab_ == 0 && ringPos() > 0 && static_cast<size_t>(ringPos()) <= visibleArticles_.size()) {
     const auto& id = LATER_READING.articles()[visibleArticles_[ringPos() - 1]].id;
     snprintf(listResume.recentId, sizeof(listResume.recentId), "%s", id.c_str());
+  } else if (tab_ == 0 && !resumeArticleId_.empty()) {
+    snprintf(listResume.recentId, sizeof(listResume.recentId), "%s", resumeArticleId_.c_str());
   }
 }
 
 void LaterReadingActivity::onExit() {
+  if (syncAwaitingWifi_) {
+    later::syncLogLine("wifi: cancelled");
+    later::syncLogLine("result=cancelled phase=wifi");
+    later::syncLogLine("sync end");
+    syncAwaitingWifi_ = false;
+  }
   shutdownWifi();
+  std::vector<freeink::ui::ListItem>().swap(rows_);
+  std::vector<std::string>().swap(subtitles_);
+  std::vector<size_t>().swap(visibleArticles_);
+  LATER_READING.releaseCatalog();
   Activity::onExit();
 }
 
@@ -103,6 +128,7 @@ void LaterReadingActivity::shutdownWifi() {
 }
 
 int LaterReadingActivity::listCount() const {
+  if (tab_ == 3 && gpio.deviceIsX3() && !mappedInput.hasTouch()) return 1;
   if (gpio.deviceIsX3() && rows_.size() == 1 && !rows_.front().enabled) return 0;
   return static_cast<int>(rows_.size());
 }
@@ -127,28 +153,14 @@ fui::TabIndicator LaterReadingActivity::tabIndicator(int index) const {
   return recentAscending_ ? fui::TabIndicator::Up : fui::TabIndicator::Down;
 }
 
-void LaterReadingActivity::showSyncConfirmation() {
-  const char* options[] = {tr(STR_NO), tr(STR_YES)};
-  const char* question = I18N.getLanguage() == Language::ZH   ? "连接 Wi-Fi 并同步？"
-                         : I18N.getLanguage() == Language::JA ? "Wi-Fi に接続して同期しますか？"
-                                                              : "Connect to Wi-Fi and sync?";
-  popup_.show(question, options, 2, 0, [this](int choice) {
-    if (choice == 1) startSync();
-  });
-  requestUpdate();
-}
-
 void LaterReadingActivity::onTabAction(int index) {
   if (index < 0 || index >= tabCount()) return;
-  if (index == 4) {
+  if (index == 4 && !gpio.deviceIsX3()) {
     onGoHome();
     return;
   }
-  if (index == 3 && tab_ == 3) {
-    showSyncConfirmation();
-    return;
-  }
   RenderLock lock(*this);
+  closeRouting();
   tab_ = index;
   categoryOpen_ = false;
   rebuildRows();
@@ -158,6 +170,7 @@ void LaterReadingActivity::onTabAction(int index) {
 
 void LaterReadingActivity::stepTab(const int direction) {
   RenderLock lock(*this);
+  closeRouting();
   tab_ = (tab_ + direction + tabCount()) % tabCount();
   categoryOpen_ = false;
   rebuildRows();
@@ -190,10 +203,16 @@ bool LaterReadingActivity::handleButtons() {
     if (tab_ == 1 && categoryOpen_) {
       RenderLock lock(*this);
       categoryOpen_ = false;
+      closeRouting();
       rebuildRows();
       moveRingTo(categorySelection_ + 1);
-    } else if (ringPos() != 0)
+      requestUpdate();
+      return true;
+    }
+    if (ringPos() != 0) {
       moveRingTo(0);
+      return true;
+    }
     if (gpio.deviceIsX3() && tab_ != 0)
       onTabAction(0);
     else if (!gpio.deviceIsX3())
@@ -203,7 +222,7 @@ bool LaterReadingActivity::handleButtons() {
   if (mappedInput.wasReleased(Button::Confirm)) {
     if (ringPos() == 0) {
       if (tab_ == 3) {
-        showSyncConfirmation();
+        startSync();
       } else if (tab_ == 4) {
         if (gpio.deviceIsX3())
           moveRingTo(1);
@@ -255,7 +274,29 @@ void LaterReadingActivity::rebuildRows() {
     }
     return;
   }
-  if (tab_ == 3 || tab_ == 4) return;
+  if (tab_ == 3) {
+    const std::string repo =
+        "https://github.com/" + LATER_READING.config().owner + "/" + LATER_READING.config().repository;
+    const std::string branch = LATER_READING.config().ref;
+    const std::string wifi = WIFI_STORE.getLastConnectedSsid();
+    rows_.reserve(5);
+    subtitles_.reserve(4);
+    auto addInfo = [&](const later::UiText label, const std::string& value) {
+      auto& row = rows_.emplace_back();
+      row.label = later::uiText(label);
+      subtitles_.push_back(value);
+      row.subtitle = subtitles_.back().c_str();
+    };
+    addInfo(later::UiText::Repository, repo);
+    addInfo(later::UiText::Ref, branch);
+    addInfo(later::UiText::LastWifi, wifi.empty() ? "—" : wifi);
+    addInfo(later::UiText::SavedArticles,
+            std::to_string(LATER_READING.articles().size()) + " " + later::uiText(later::UiText::SyncArticleCount));
+    auto& check = rows_.emplace_back();
+    check.label = later::uiText(later::UiText::CheckUpdates);
+    return;
+  }
+  if (tab_ == 4) return;
   if (tab_ == 1 && !categoryOpen_) {
     auto& all = rows_.emplace_back();
     all.label = later::uiText(later::UiText::CategoryAll);
@@ -310,6 +351,12 @@ void LaterReadingActivity::buildScreen(UiScreen& screen) {
 
 void LaterReadingActivity::activateIndex(const int index) {
   if (busy_ || index < 0) return;
+  if (tab_ == 3) {
+    if ((gpio.deviceIsX3() && !mappedInput.hasTouch() && index == 0) ||
+        ((!gpio.deviceIsX3() || mappedInput.hasTouch()) && index == 4))
+      startSync();
+    return;
+  }
   if (tab_ == 4 && gpio.deviceIsX3()) {
     switch (index) {
       case 0:
@@ -349,23 +396,60 @@ void LaterReadingActivity::openArticle(const int index, const bool openBody) {
                                                         LATER_READING.sourceJsonPath(article), openBody);
   if (!detail) {
     LOG_ERR("LATER", "OOM opening article details");
+    {
+      RenderLock lock(*this);
+      statusMessage_ = later::uiText(later::UiText::EpubFailed);
+      syncDetail_.clear();
+      syncResultVisible_ = true;
+    }
+    requestUpdate();
     return;
   }
-  startActivityForResult(std::move(detail), [this, index](const ActivityResult&) {
+  {
+    // Preserve the active Recent article ID for sleep-resume, then release list
+    // view containers and catalog summaries while the article/reader stack is
+    // active; the result callback below reloads and rebuilds them on return.
+    RenderLock lock(*this);
+    if (tab_ == 0) resumeArticleId_ = article.id;
+    std::vector<freeink::ui::ListItem>().swap(rows_);
+    std::vector<std::string>().swap(subtitles_);
+    std::vector<size_t>().swap(visibleArticles_);
+    LATER_READING.releaseCatalog();
+  }
+  startActivityForResult(std::move(detail), [this, index](const ActivityResult& result) {
+    std::string loadError;
+    const bool loadSucceeded = LATER_READING.load(loadError);
     {
       RenderLock lock(*this);
       rebuildRows();
       activeNav().requestSelection(std::min(index + 1, listCount()));
+      if (!loadSucceeded) {
+        statusMessage_ = I18N.getLanguage() == Language::ZH ? loadError : later::uiText(later::UiText::LoadFailed);
+      }
+      if (std::holds_alternative<ReaderOpenFailure>(result.data)) {
+        statusMessage_ = later::uiText(later::UiText::EpubFailed);
+        syncDetail_.clear();
+        syncResultVisible_ = true;
+      }
     }
     requestUpdate();
   });
 }
 
 void LaterReadingActivity::render(RenderLock&& lock) {
-  if (popup_.isActive()) {
+  if (syncResultVisible_ && !busy_) {
+    closeRouting();
     renderer.clearScreen();
-    drawChrome();
-    popup_.processRender(renderer, mappedInput);
+    const int line = renderer.getLineHeight(SMALL_FONT_ID);
+    const int center = renderer.getScreenHeight() / 2;
+    UITheme::drawCenteredWrappedText(renderer, Rect{0, center - line * 2, renderer.getScreenWidth(), line * 4},
+                                     SMALL_FONT_ID, statusMessage_.c_str(), 4);
+    if (!syncDetail_.empty())
+      UITheme::drawCenteredWrappedText(renderer, Rect{0, center + line * 2, renderer.getScreenWidth(), line * 4},
+                                       SMALL_FONT_ID, syncDetail_.c_str(), 4);
+    const auto hints = mappedInput.mapLabels(tr(STR_BACK), tr(STR_OK_BUTTON), "", "");
+    GUI.drawButtonHints(renderer, hints.btn1, hints.btn2, hints.btn3, hints.btn4);
+    renderer.displayBuffer();
     return;
   }
   UiTabListActivity::render(std::move(lock));
@@ -393,10 +477,16 @@ void LaterReadingActivity::drawFooter() {
 
 bool LaterReadingActivity::handleCustomInput() {
   using Button = MappedInputManager::Button;
-  if (syncResultVisible_ && gpio.deviceIsX3() && !busy_) {
-    if (mappedInput.wasReleased(Button::Back) || mappedInput.wasReleased(Button::Confirm) ||
-        mappedInput.wasReleased(Button::NavNext) || mappedInput.wasReleased(Button::NavPrevious) ||
-        mappedInput.wasReleased(Button::Up) || mappedInput.wasReleased(Button::Down)) {
+  bool showingResult;
+  {
+    RenderLock lock(*this);
+    showingResult = syncResultVisible_ && !busy_;
+  }
+  if (showingResult) {
+    if (mappedInput.wasScreenTouchReleased() || mappedInput.wasReleased(Button::Back) ||
+        mappedInput.wasReleased(Button::Confirm) || mappedInput.wasReleased(Button::NavNext) ||
+        mappedInput.wasReleased(Button::NavPrevious) || mappedInput.wasReleased(Button::Up) ||
+        mappedInput.wasReleased(Button::Down)) {
       RenderLock lock(*this);
       syncResultVisible_ = false;
       syncDetail_.clear();
@@ -405,7 +495,6 @@ bool LaterReadingActivity::handleCustomInput() {
     }
     return true;
   }
-  if (popup_.handleInput(mappedInput, [this] { requestUpdate(); })) return true;
   if (gpio.deviceIsX3() && !busy_) {
     if (mappedInput.wasLongPressed(Button::Up, ACTION_HOLD_MS)) {
       runLongPressAction(SETTINGS.laterReadingLeftLongPressAction);
@@ -436,8 +525,10 @@ void LaterReadingActivity::runLongPressAction(const uint8_t action) {
       onTabAction(2);
       break;
     case CrossPointSettings::X3_LR_LONG_PRESS_SYNC:
-      if (tab_ != 3) onTabAction(3);
-      showSyncConfirmation();
+      if (tab_ != 3)
+        onTabAction(3);
+      else
+        startSync();
       break;
     case CrossPointSettings::X3_LR_LONG_PRESS_MENU:
       onTabAction(4);
@@ -446,60 +537,6 @@ void LaterReadingActivity::runLongPressAction(const uint8_t action) {
     case CrossPointSettings::X3_LR_LONG_PRESS_DISABLED:
     default:
       break;
-  }
-}
-void LaterReadingActivity::showSettings() {
-  using later::UiText;
-  const auto ruby = LATER_READING.rubyEnabled() ? UiText::ShowingRuby : UiText::HiddenRuby;
-  const std::string rubyLabel = std::string(later::uiText(UiText::Ruby)) + ": " + later::uiText(ruby);
-  const std::string scopeLabel = std::string(later::uiText(UiText::Filter)) + ": " +
-                                 later::uiText(SCOPES[static_cast<size_t>(LATER_READING.filter())]);
-  const std::string languageLabel = std::string(later::uiText(UiText::TranslationLanguage)) + ": " +
-                                    (std::string(LATER_READING.translationLanguage()) == "en" ? "English" : "中文");
-  const char* options[] = {rubyLabel.c_str(), scopeLabel.c_str(), languageLabel.c_str()};
-  popup_.show(tr(STR_SETTINGS_TITLE), options, 3, 0, [this](int choice) {
-    if (choice == 0) {
-      applySetting(LATER_READING.setRubyEnabled(!LATER_READING.rubyEnabled()), false);
-      return;
-    }
-    if (choice == 2) {
-      const char* languages[] = {"中文", "English"};
-      const int selected = std::string(LATER_READING.translationLanguage()) == "en" ? 1 : 0;
-      popup_.show(later::uiText(UiText::TranslationLanguage), languages, 2, selected, [this](int language) {
-        if (language >= 0 && language < 2) applySetting(LATER_READING.setTranslationEnglish(language == 1), false);
-      });
-      return;
-    }
-    if (choice != 1) return;
-    const char* scopes[] = {later::uiText(SCOPES[0]), later::uiText(SCOPES[1]), later::uiText(SCOPES[2])};
-    popup_.show(later::uiText(UiText::Filter), scopes, std::size(scopes), static_cast<int>(LATER_READING.filter()),
-                [this](int scope) { applySetting(LATER_READING.setFilter(static_cast<later::Filter>(scope)), true); });
-  });
-}
-
-void LaterReadingActivity::showCategories() {
-  const auto& categories = LATER_READING.categories();
-  const auto current = LATER_READING.selectedCategory();
-  std::vector<const char*> options;
-  options.reserve(categories.size() + 1);
-  options.push_back(later::uiText(later::UiText::CategoryAll));
-  int selected = 0;
-  for (const auto& category : categories) {
-    if (category == current) selected = static_cast<int>(options.size());
-    options.push_back(later::categoryText(category));
-  }
-  popup_.show(later::uiText(later::UiText::Category), options.data(), options.size(), selected, [this](int choice) {
-    applySetting(LATER_READING.setSelectedCategory(choice == 0 ? "all" : LATER_READING.categories()[choice - 1]), true);
-  });
-}
-
-void LaterReadingActivity::applySetting(bool saved, bool resetSelection) {
-  RenderLock lock(*this);
-  statusMessage_ = saved ? "" : tr(STR_LATER_SAVE_FAILED);
-  if (saved && resetSelection) {
-    resumeArticleId_.clear();
-    rebuildRows();
-    activeNav().requestSelection(0);
   }
 }
 
@@ -524,7 +561,9 @@ void LaterReadingActivity::startSync() {
   }
   wifi->setConnectionObserver(
       [](bool connected) { later::syncLogLine(connected ? "wifi: connected" : "wifi: connection failed"); });
+  syncAwaitingWifi_ = true;
   startActivityForResult(std::move(wifi), [this](const ActivityResult& result) {
+    syncAwaitingWifi_ = false;
     if (result.isCancelled) {
       later::syncLogLine("wifi: cancelled");
       later::syncLogLine("result=cancelled phase=wifi");
@@ -572,6 +611,9 @@ void LaterReadingActivity::runSync() {
             break;
           case later::LaterReadingStore::SyncStage::CatalogValidation:
             text = later::UiText::CatalogValidation;
+            // All network transfers are done; tear down Wi-Fi before catalog
+            // validation allocates the staged generation on ESP32-C3.
+            shutdownWifi();
             break;
           case later::LaterReadingStore::SyncStage::Publication:
             text = later::UiText::Publication;

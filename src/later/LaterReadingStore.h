@@ -23,10 +23,13 @@ class LaterReadingStore {
     static LaterReadingStore store;
     return store;
   }
+  // All network sessions are closed before CatalogValidation is emitted, so
+  // UI progress callbacks may safely tear down Wi-Fi at that stage.
   enum class SyncStage { IndexDownload, IndexValidation, ArticleDownload, CatalogValidation, Publication };
   using SyncProgress = std::function<void(size_t current, size_t total, SyncStage stage)>;
 
   bool load(std::string& error);
+  void releaseCatalog();
   bool sync(const SyncProgress& progress, std::string& error, size_t* downloadedOut = nullptr);
 
   const RepoConfig& config() const { return config_; }
@@ -41,6 +44,7 @@ class LaterReadingStore {
   bool rubyEnabled() const { return rubyEnabled_; }
   const char* translationLanguage() const { return translationEnglish_ ? "en" : "zh-Hans"; }
   bool ensureStateLoaded();
+  bool stateLoaded() const { return stateWritable_; }
   bool filtersPending() const { return filtersPending_; }
   bool hasData() const { return !articles_.empty(); }
   bool isFavorite(const std::string& id) const;

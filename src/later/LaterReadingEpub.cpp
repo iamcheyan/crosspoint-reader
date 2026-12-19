@@ -1,7 +1,4 @@
 #include "LaterReadingEpub.h"
-#include "LaterReadingJson.h"
-#include "LaterReadingLocale.h"
-#include "LaterReadingProgress.h"
 
 #include <ArduinoJson.h>
 #include <HalStorage.h>
@@ -12,6 +9,10 @@
 #include <cstring>
 #include <utility>
 #include <vector>
+
+#include "LaterReadingJson.h"
+#include "LaterReadingLocale.h"
+#include "LaterReadingProgress.h"
 
 namespace later {
 namespace {
@@ -96,7 +97,8 @@ class StoredZip {
     put32(patch, chapter.size);
     put32(patch, chapter.size);
     if (error_ || !file_.seek(chapter.offset + 14) || file_.write(patch.data(), patch.size()) != patch.size() ||
-        !file_.seek(offset_)) return false;
+        !file_.seek(offset_))
+      return false;
     const uint32_t directoryOffset = offset_;
     std::string directory;
     for (const auto& entry : entries_) {
@@ -161,13 +163,9 @@ class StoredZip {
   bool error_ = false;
 };
 
-std::string_view selectLocalized(const JsonVariantConst map, const std::string& code) {
-  return localized(map, code);
-}
+std::string_view selectLocalized(const JsonVariantConst map, const std::string& code) { return localized(map, code); }
 
-std::string_view selectTranslation(const JsonVariantConst map, const std::string& code) {
-  return map[code] | "";
-}
+std::string_view selectTranslation(const JsonVariantConst map, const std::string& code) { return map[code] | ""; }
 
 void appendSegments(StoredZip& html, const JsonVariantConst segments, const bool showRuby) {
   if (!segments.is<JsonArrayConst>()) return;
@@ -223,8 +221,10 @@ void appendTranslations(StoredZip& html, const JsonObjectConst article, const st
   auto title = selectTranslation(article["title"]["translations"], languageCode);
   if (title.empty()) title = selectTranslation(article["title"], languageCode);
   html += "<h1>";
-  if (title.empty()) appendTitleSegments(html, article["title"], false);
-  else appendHtmlEscaped(html, title);
+  if (title.empty())
+    appendTitleSegments(html, article["title"], false);
+  else
+    appendHtmlEscaped(html, title);
   html += "</h1>";
   const auto translation = selectTranslation(article["translations"], languageCode);
   if (!translation.empty()) {
@@ -238,8 +238,8 @@ void appendTranslations(StoredZip& html, const JsonObjectConst article, const st
         appendPlainParagraphs(html, text);
       } else {
         html += languageCode == "zh-Hans" ? "<p>［此句缺少译文］</p>"
-                : languageCode == "ja"     ? "<p>［この文の翻訳なし］</p>"
-                                           : "<p>[Translation missing for this sentence]</p>";
+                : languageCode == "ja"    ? "<p>［この文の翻訳なし］</p>"
+                                          : "<p>[Translation missing for this sentence]</p>";
       }
     }
   }
@@ -312,11 +312,11 @@ void appendGrammar(StoredZip& html, const JsonObjectConst article, const bool sh
 }
 
 void beginXhtml(StoredZip& html, const std::string& title) {
-  html += "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE html>\n"
-          "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>";
+  html +=
+      "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE html>\n"
+      "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>";
   appendHtmlEscaped(html, title);
   html += "</title><link rel=\"stylesheet\" type=\"text/css\" href=\"style.css\"/></head><body>";
-
 }
 
 std::string containerXml() {
@@ -327,26 +327,29 @@ std::string containerXml() {
 }
 
 std::string contentOpf(const std::string& id, const std::string& title, const std::string& language) {
-  std::string xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-                    "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"2.0\" unique-identifier=\"bookid\">"
-                    "<metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:identifier id=\"bookid\">later-";
+  std::string xml =
+      "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+      "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"2.0\" unique-identifier=\"bookid\">"
+      "<metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:identifier id=\"bookid\">later-";
   appendHtmlEscaped(xml, id);
   xml += "</dc:identifier><dc:title>";
   appendHtmlEscaped(xml, title);
   xml += "</dc:title><dc:language>";
   appendHtmlEscaped(xml, language.empty() ? "ja" : language);
-  xml += "</dc:language></metadata><manifest>"
-         "<item id=\"ncx\" href=\"toc.ncx\" media-type=\"application/x-dtbncx+xml\"/>"
-         "<item id=\"css\" href=\"style.css\" media-type=\"text/css\"/>"
-         "<item id=\"chapter\" href=\"text.xhtml\" media-type=\"application/xhtml+xml\"/>"
-         "</manifest><spine toc=\"ncx\"><itemref idref=\"chapter\"/></spine></package>";
+  xml +=
+      "</dc:language></metadata><manifest>"
+      "<item id=\"ncx\" href=\"toc.ncx\" media-type=\"application/x-dtbncx+xml\"/>"
+      "<item id=\"css\" href=\"style.css\" media-type=\"text/css\"/>"
+      "<item id=\"chapter\" href=\"text.xhtml\" media-type=\"application/xhtml+xml\"/>"
+      "</manifest><spine toc=\"ncx\"><itemref idref=\"chapter\"/></spine></package>";
   return xml;
 }
 
 std::string tocNcx(const std::string& title) {
-  std::string xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-                    "<ncx xmlns=\"http://www.daisy.org/z3986/2005/ncx/\" version=\"2005-1\">"
-                    "<head><meta name=\"dtb:uid\" content=\"later-reading\"/></head><docTitle><text>";
+  std::string xml =
+      "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+      "<ncx xmlns=\"http://www.daisy.org/z3986/2005/ncx/\" version=\"2005-1\">"
+      "<head><meta name=\"dtb:uid\" content=\"later-reading\"/></head><docTitle><text>";
   appendHtmlEscaped(xml, title);
   xml += "</text></docTitle><navMap><navPoint id=\"navPoint-1\" playOrder=\"1\"><navLabel><text>";
   appendHtmlEscaped(xml, title);
@@ -415,8 +418,10 @@ void loadArticlePreview(const std::string& epubPath, std::string& title, std::st
   filter["paragraphs"][0]["sentences"][0]["segments"][0]["text"] = true;
   if (!readArticleJson(json, doc, filter) || id != (doc["id"] | "")) return;
   auto preview = articleTitle(doc["title"], articleLocale());
-  if (!preview.empty()) title = std::move(preview);
-  else if (I18N.getLanguage() == Language::JA) title = id;
+  if (!preview.empty())
+    title = std::move(preview);
+  else if (I18N.getLanguage() == Language::JA)
+    title = id;
   excerpt.clear();
 
   constexpr size_t maxBytes = 512;
@@ -515,9 +520,11 @@ bool buildArticleEpub(const std::string& jsonPath, const std::string& destPath, 
   StoredZip zip;
   if (!zip.open(temp) || !zip.add("mimetype", "application/epub+zip") ||
       !zip.add("META-INF/container.xml", containerXml()) ||
-      !zip.add("OEBPS/style.css", "body { margin: 0; padding: 0; }\nh1 { font-weight: bold; }\nh2 { font-weight: bold; }\np { margin: 0.6em 0; }\n") ||
-      !zip.add("OEBPS/content.opf", contentOpf(id, title, language)) ||
-      !zip.add("OEBPS/toc.ncx", tocNcx(title)) || !zip.add("OEBPS/text.xhtml", "")) {
+      !zip.add("OEBPS/style.css",
+               "body { margin: 0; padding: 0; }\nh1 { font-weight: bold; }\nh2 { font-weight: bold; }\np { margin: "
+               "0.6em 0; }\n") ||
+      !zip.add("OEBPS/content.opf", contentOpf(id, title, language)) || !zip.add("OEBPS/toc.ncx", tocNcx(title)) ||
+      !zip.add("OEBPS/text.xhtml", "")) {
     zip.closeFile();
     Storage.remove(temp.c_str());
     error = "EPUB 写入失败";
@@ -526,10 +533,18 @@ bool buildArticleEpub(const std::string& jsonPath, const std::string& destPath, 
   const auto article = doc.as<JsonObjectConst>();
   beginXhtml(zip, title);
   switch (view) {
-    case ArticleView::Body: appendBody(zip, article, showRuby); break;
-    case ArticleView::Translation: appendTranslations(zip, article, languageCode); break;
-    case ArticleView::Vocabulary: appendVocabulary(zip, article, languageCode); break;
-    case ArticleView::Grammar: appendGrammar(zip, article, showRuby, languageCode); break;
+    case ArticleView::Body:
+      appendBody(zip, article, showRuby);
+      break;
+    case ArticleView::Translation:
+      appendTranslations(zip, article, languageCode);
+      break;
+    case ArticleView::Vocabulary:
+      appendVocabulary(zip, article, languageCode);
+      break;
+    case ArticleView::Grammar:
+      appendGrammar(zip, article, showRuby, languageCode);
+      break;
   }
   zip += "</body></html>";
   doc.clear();

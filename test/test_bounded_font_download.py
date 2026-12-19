@@ -55,15 +55,16 @@ struct FetchSink {
 std::string g_lastContentDisposition;
 struct HttpDownloader {
   using ProgressCallback=std::function<void(size_t,size_t)>;
+  using AbortCallback=std::function<bool()>;
   using Header=std::pair<std::string,std::string>;
   enum DownloadError { OK, HTTP_ERROR, FILE_ERROR, ABORTED, UNAUTHORIZED };
   static DownloadError downloadToFile(const std::string&,const std::string&,ProgressCallback=nullptr,
       const bool* =nullptr,const std::string& ="",const std::string& ="",const std::vector<Header>& ={},
-      bool=false,size_t maxBytes=0);
+      bool=false,size_t maxBytes=0,AbortCallback shouldAbort=nullptr);
 };
 HttpDownloader::DownloadError runGetSecure(const std::string&,const std::string&,const std::string&,
     const std::vector<HttpDownloader::Header>&,freeink::FetchSink& sink,const bool*,size_t* downloaded,
-    bool,freeink::SecureHttpClient**) {
+    bool,freeink::SecureHttpClient**,const HttpDownloader::AbortCallback&) {
   *downloaded=0;
   for (size_t i=0;i<chunks.size();i++) {
     if (static_cast<int>(i)==rewindBefore) { assert(sink.rewind());*downloaded=0; }

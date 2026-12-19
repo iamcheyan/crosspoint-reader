@@ -1,11 +1,11 @@
-#include "LaterReadingActivity.h"
-
 #include <GfxRenderer.h>
 #include <I18n.h>
 
 #include <algorithm>
 #include <cstdio>
 
+#include "LaterReadingActivity.h"
+#include "WifiCredentialStore.h"
 #include "components/ReadingBar.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -62,8 +62,36 @@ void LaterReadingActivity::buildReadingGrid(UiScreen& screen) {
     return;
   }
   if (tab_ == 3) {
-    target.bitmap(box(safe.x, top, safe.width, available), tabIcon(3), fui::BitmapMode::Center, black);
-    readingBar::draw(renderer, later::uiText(later::UiText::Sync));
+    const auto& config = LATER_READING.config();
+    const std::string repo = "https://github.com/" + config.owner + "/" + config.repository;
+    const std::string branch = std::string(later::uiText(later::UiText::Ref)) + ": " + config.ref;
+    const std::string wifi = WIFI_STORE.getLastConnectedSsid();
+    const std::string articleCount =
+        std::to_string(LATER_READING.articles().size()) + " " + later::uiText(later::UiText::SyncArticleCount);
+    const int infoLine = target.lineHeight(small.font);
+    const int buttonH = std::max(46, titleH + 18);
+    const int buttonY = top + available - buttonH - 8;
+    int y = top + 6;
+    const int infoWidth = safe.width - 24;
+    const int infoX = safe.x + 12;
+    const auto drawInfo = [&](const later::UiText label, const std::string& value, const int maxLines) {
+      target.text(box(infoX, y, infoWidth, infoLine), later::uiText(label), small);
+      y += infoLine;
+      const int valueHeight = std::min(infoLine * maxLines, std::max(infoLine, buttonY - y - 2));
+      UITheme::drawCenteredWrappedText(renderer, Rect{infoX, y, infoWidth, valueHeight}, SMALL_FONT_ID, value.c_str(),
+                                       std::max(1, valueHeight / infoLine));
+      y += valueHeight + 2;
+    };
+    drawInfo(later::UiText::Repository, repo, 2);
+    drawInfo(later::UiText::Ref, branch, 2);
+    drawInfo(later::UiText::LastWifi, wifi.empty() ? "—" : wifi, 2);
+    drawInfo(later::UiText::SavedArticles, articleCount, 1);
+    renderer.fillRect(infoX, buttonY, infoWidth, buttonH);
+    auto button = body;
+    button.align = fui::TextAlign::Center;
+    button.inverted = true;
+    target.text(box(infoX, buttonY, infoWidth, buttonH), later::uiText(later::UiText::CheckUpdates), button);
+    readingBar::draw(renderer, statusMessage_.empty() ? later::uiText(later::UiText::Sync) : statusMessage_.c_str());
     return;
   }
   const bool menu = tab_ == 4;
@@ -89,7 +117,7 @@ void LaterReadingActivity::buildReadingGrid(UiScreen& screen) {
     if (!singleLine) target.text(box(safe.x + 22, textY + titleH + 2, safe.width - 44, metaH), row.subtitle, small);
   }
   if (menu) {
-    readingBar::draw(renderer, tr(STR_OPEN));
+    readingBar::draw(renderer, statusMessage_.empty() ? tr(STR_OPEN) : statusMessage_.c_str());
     return;
   }
   char info[96];

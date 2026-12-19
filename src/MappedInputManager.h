@@ -8,6 +8,7 @@
 #include "util/PowerButtonClickInput.h"
 #include "util/PowerButtonInput.h"
 #include "util/RemoteButtonInput.h"
+#include "util/X3HomeGesture.h"
 
 class GfxRenderer;
 namespace freeink {
@@ -50,6 +51,28 @@ class MappedInputManager {
   // Home-key actions so the next main-loop pass can dispatch them, while the
   // current action remains available for immediate Home cancellation.
   void update(bool deferHomeButtonAction = false) const;
+  // Transfer cancellation uses the first physical key regardless of remapping.
+  bool wasX3FirstKeyReleased() const { return gpio.deviceIsX3() && x3HomeGesture.wasShortTap(); }
+  void beginX3TransferInput() const {
+    if (!gpio.deviceIsX3()) return;
+    cancelX3HomeGestureOwner();
+    setX3HomeGestureEnabled(true);
+  }
+  void endX3TransferInput() const {
+    if (!gpio.deviceIsX3()) return;
+    cancelX3HomeGestureOwner();
+    setX3HomeGestureEnabled(false);
+  }
+  // Configure before update; disable on input-owner changes. Long press is latched until consumed.
+  void setX3HomeGestureEnabled(bool enabled) const {
+    x3HomeGestureEnabled = enabled;
+    if (!enabled) x3HomeGesture.disable();
+  }
+  bool consumeX3HomeLongPress() const { return x3HomeGesture.consumeLongPress(); }
+  // Capture before dispatching to the activity; acknowledge after it returns.
+  uint32_t x3HomeReplayToken() const { return x3HomeGesture.replayToken(); }
+  void acknowledgeX3HomeReplay(uint32_t token) const { x3HomeGesture.acknowledgeReplay(token); }
+  void cancelX3HomeGestureOwner() const { x3HomeGesture.cancelOwner(gpio.isPressed(HalGPIO::BTN_BACK)); }
   bool powerSleepClick() const { return powerSleepFrame; }
   bool wasPowerSingleClick() const {
     return powerSingleClickFrame || (wasReleased(Button::Power) && wasShortPowerReleased());
@@ -88,6 +111,7 @@ class MappedInputManager {
   // One-shot threshold event while the button is down; consumes its release.
   bool wasLongPressed(Button button, unsigned long thresholdMs) const;
   bool consumeSuppressedRelease() const;
+  bool x3ReplayTargets(Button button) const;
   bool isPressed(Button button) const;
   bool hasTouch() const;
   bool wasScreenTapped(int& x, int& y) const;
@@ -143,6 +167,7 @@ class MappedInputManager {
   // ActivityManager consumes it before activity input.
   bool wasLightPanelGesture() const;
   unsigned long getHeldTime() const;
+  unsigned long getHeldTime(Button button) const;
   Labels mapLabels(const char* back, const char* confirm, const char* previous, const char* next) const;
   // Maps four screen-direction labels onto the two physical front-button roles
   // using the same live-orientation transform as ScreenLeft/Right/Up/Down.
@@ -170,6 +195,7 @@ class MappedInputManager {
   bool areSidePageButtonsSwapped() const;
   Labels mapFrontLabels(const char* back, const char* confirm, const char* left, const char* right) const;
   bool mapButton(Button button, bool (HalGPIO::*fn)(uint8_t) const) const;
+  bool readPhysicalButton(uint8_t button, bool (HalGPIO::*fn)(uint8_t) const) const;
   // SDK edge classification (fui::edgeSwipe) + the shared decode/held-time
   // bookkeeping; the wrappers below give each edge its board meaning.
   bool wasEdgeSwipe(freeink::ui::ScreenEdge edge) const;
@@ -183,6 +209,8 @@ class MappedInputManager {
   void rememberTouchHeldTime() const;
   void suppressNextRelease(Button button) const;
 
+  mutable X3HomeGestureInput x3HomeGesture;
+  mutable bool x3HomeGestureEnabled = false;
   mutable RemoteButtonInput remoteInput;
   mutable HomeButtonInput homeButtonInput;
   mutable PowerButtonInput powerButtonInput;

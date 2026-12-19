@@ -46,6 +46,11 @@ enum class UiText : uint8_t {
   TranslationLanguage,
   SyncArticleCount,
   SyncFailureKept,
+  Repository,
+  Ref,
+  LastWifi,
+  SavedArticles,
+  CheckUpdates,
   Count,
 };
 
@@ -90,7 +95,12 @@ inline const char* uiText(const UiText key) {
                                              "No translation available for the selected language",
                                              "Translation language",
                                              "articles",
-                                             "Saved articles were kept"};
+                                             "Saved articles were kept",
+                                             "Repository",
+                                             "Branch",
+                                             "Last Wi-Fi",
+                                             "Saved articles",
+                                             "Check for updates"};
   static constexpr const char* kJapanese[] = {"あとで読む",
                                               "すべて",
                                               "お気に入り",
@@ -131,7 +141,12 @@ inline const char* uiText(const UiText key) {
                                               "選択した言語の翻訳がありません",
                                               "翻訳言語",
                                               "記事",
-                                              "保存済みの記事は保持されました"};
+                                              "保存済みの記事は保持されました",
+                                              "対象リポジトリ",
+                                              "ブランチ",
+                                              "前回の Wi-Fi",
+                                              "保存済み記事",
+                                              "更新を確認"};
   static constexpr const char* kChinese[] = {"稍后阅读",
                                              "全部",
                                              "收藏",
@@ -172,7 +187,12 @@ inline const char* uiText(const UiText key) {
                                              "所选语言没有可用的翻译",
                                              "翻译目标语言",
                                              "篇文章",
-                                             "已保留原有文章"};
+                                             "已保留原有文章",
+                                             "目标仓库",
+                                             "分支",
+                                             "上次 Wi-Fi",
+                                             "已保存文章",
+                                             "检查更新"};
   static_assert(std::size(kEnglish) == static_cast<size_t>(UiText::Count) &&
                 std::size(kJapanese) == static_cast<size_t>(UiText::Count) &&
                 std::size(kChinese) == static_cast<size_t>(UiText::Count));

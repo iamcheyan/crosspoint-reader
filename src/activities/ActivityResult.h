@@ -21,6 +21,8 @@ struct MenuResult {
   int action = -1;
   uint8_t orientation = 0;
   uint8_t pageTurnOption = 0;
+  bool laterLanguageSelected = false;
+  int8_t previousLaterEnglish = -1;
 };
 
 struct ChapterResult {
@@ -80,11 +82,18 @@ struct FootnoteResult {
 
 struct FilePathResult {
   std::string path;
+  // Optional recovery context for a language-specific view replacement.
+  std::string recoveryPath;
+  int8_t recoveryEnglish = -1;
+  int8_t recoveryRuby = -1;
 };
 
-using ResultVariant =
-    std::variant<std::monostate, WifiResult, KeyboardResult, MenuResult, ChapterResult, PercentResult, IntervalResult,
-                 PageResult, ClippingResult, ProgressChangeResult, NetworkModeResult, FootnoteResult, FilePathResult>;
+// A reader could not open its requested file; callers may report this separately from Back.
+struct ReaderOpenFailure {};
+
+using ResultVariant = std::variant<std::monostate, WifiResult, KeyboardResult, MenuResult, ChapterResult, PercentResult,
+                                   IntervalResult, PageResult, ClippingResult, ProgressChangeResult, NetworkModeResult,
+                                   FootnoteResult, FilePathResult, ReaderOpenFailure>;
 
 struct ActivityResult {
   bool isCancelled = false;

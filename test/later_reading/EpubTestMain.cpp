@@ -22,7 +22,8 @@ int main(int argc, char** argv) {
     later::ArticleView view;
     bool ruby;
     const char* name;
-  } cases[] = {{later::ArticleView::Body, false, "body"},   {later::ArticleView::Body, true, "body-ruby"},
+  } cases[] = {{later::ArticleView::Body, false, "body"},
+               {later::ArticleView::Body, true, "body-ruby"},
                {later::ArticleView::Translation, false, "translation"},
                {later::ArticleView::Vocabulary, false, "vocabulary"},
                {later::ArticleView::Grammar, false, "grammar"}};
@@ -39,7 +40,8 @@ int main(int argc, char** argv) {
     }
   }
   const std::string missingJson = root + "/missing-translation.json";
-  std::ofstream(missingJson) << R"({"id":"sample","title":"題","paragraphs":[{"sentences":[{"segments":[{"text":"本文"}]}]}]})";
+  std::ofstream(missingJson)
+      << R"({"id":"sample","title":"題","paragraphs":[{"sentences":[{"segments":[{"text":"本文"}]}]}]})";
   const auto missingDest = root + "/missing-translation.epub";
   assert(!later::buildArticleEpub(missingJson, missingDest, later::ArticleView::Translation, false, "zh-Hans", error));
   assert(!std::filesystem::exists(missingDest));
@@ -51,12 +53,15 @@ int main(int argc, char** argv) {
   assert(std::filesystem::file_size(missingDest) == 9);
   std::filesystem::remove(missingDest);
   const std::string englishOnly = root + "/english-only.json";
-  std::ofstream(englishOnly) << R"({"id":"sample","title":"題","translations":{"en":"English only"},"paragraphs":[{"sentences":[{"translations":{"en":"English sentence"}}]}]})";
+  std::ofstream(englishOnly)
+      << R"({"id":"sample","title":"題","translations":{"en":"English only"},"paragraphs":[{"sentences":[{"translations":{"en":"English sentence"}}]}]})";
   assert(!later::buildArticleEpub(englishOnly, missingDest, later::ArticleView::Translation, false, "zh-Hans", error));
   assert(error == "translation-unavailable");
   const std::string partialJson = root + "/partial.json";
-  std::ofstream(partialJson) << R"({"id":"sample","title":"題","paragraphs":[{"sentences":[{"translations":{"zh-Hans":"前句"}},{"translations":{"en":"must not fall back"}},{"translations":{"zh-Hans":"后句"}}]}]})";
-  assert(later::buildArticleEpub(partialJson, root + "/partial.epub", later::ArticleView::Translation, false, "zh-Hans", error));
+  std::ofstream(partialJson)
+      << R"({"id":"sample","title":"題","paragraphs":[{"sentences":[{"translations":{"zh-Hans":"前句"}},{"translations":{"en":"must not fall back"}},{"translations":{"zh-Hans":"后句"}}]}]})";
+  assert(later::buildArticleEpub(partialJson, root + "/partial.epub", later::ArticleView::Translation, false, "zh-Hans",
+                                 error));
   assert(later::buildArticleEpub(jsonPath, root + "/grammar-ja.epub", later::ArticleView::Grammar, false, "ja", error));
   setenv("LATER_TEST_ROOT", root.c_str(), 1);
   const std::string dir = "/later-reading/generations/g-1/articles/";

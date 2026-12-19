@@ -2,6 +2,7 @@
 
 #include <FontCacheManager.h>
 #include <FsHelpers.h>
+#include <HalGPIO.h>
 #include <HalStorage.h>
 #include <KOReaderCredentialStore.h>
 #include <KOReaderDocumentId.h>
@@ -64,9 +65,23 @@ void ReaderActivity::onEnter() {
   // leak (free falls) from fragmentation (free stable, largest collapses).
   LOG_INF("MEM", "reader enter: free=%u max_block=%u", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
 
+  const auto failOpen = [this] {
+    if (APP_STATE.openEpubPath == bookPath) {
+      APP_STATE.openEpubPath.clear();
+      APP_STATE.saveToFile();
+    }
+    if (returnToArticle) {
+      setResult(ReaderOpenFailure{});
+      finish();
+    } else if (const auto id = later::parseArticlePath(bookPath).id; gpio.deviceIsX3() && !id.empty()) {
+      activityManager.returnFromStandaloneArticle(id, true);
+    } else {
+      finish();
+    }
+  };
   if (!Storage.exists(bookPath.c_str())) {
     LOG_ERR("READER", "File does not exist: %s", bookPath.c_str());
-    finish();
+    failOpen();
     return;
   }
 
@@ -83,10 +98,15 @@ void ReaderActivity::onEnter() {
   applyInitialOrientation();
 
   if (!loadBook()) {
-    if (!handleLoadFailure()) finish();
+    if (!handleLoadFailure()) {
+      failOpen();
+    } else if (returnToArticle) {
+      setResult(ReaderOpenFailure{});
+    }
     return;
   }
 
+  onSuccessfulLoad();
   requestUpdate();
 }
 
@@ -181,7 +201,7 @@ void ReaderActivity::leaveReader() {
   if (returnToArticle) {
     finish();
   } else if (const auto id = later::parseArticlePath(bookPath).id; !id.empty()) {
-    activityManager.goToLaterReading(id);
+    activityManager.returnFromStandaloneArticle(id, false);
   } else {
     onGoHome();
   }
@@ -260,7 +280,8 @@ void ReaderActivity::loop() {
   if (!prevTriggered && !nextTriggered) return;
   if (handleEndOfBookPageTurn(prevTriggered, nextTriggered)) return;
 
-  const unsigned long heldMs = (touch.prev || touch.next) ? touch.heldMs : mappedInput.getHeldTime();
+  const unsigned long heldMs =
+      (touch.prev || touch.next) ? touch.heldMs : ReaderUtils::pageTurnHeldTime(mappedInput, prevTriggered);
   const bool skip =
       !fromTilt && SETTINGS.longPressButtonBehavior == SETTINGS.CHAPTER_SKIP && heldMs >= ReaderUtils::SKIP_HOLD_MS;
 

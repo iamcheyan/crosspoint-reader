@@ -6,6 +6,7 @@
 #include <FsHelpers.h>
 #include <HalDisplay.h>
 #include <HalPowerManager.h>
+#include <I18n.h>
 #include <Memory.h>
 #include <VectorFontSupport.h>
 
@@ -21,10 +22,13 @@
 #include "browser/OpdsBookBrowserActivity.h"
 #include "components/HeaderBackTapTarget.h"
 #include "components/UiAppHelpers.h"
+#include "fontIds.h"
 #include "home/CrashActivity.h"
 #include "home/FileBrowserActivity.h"
 #include "home/HomeActivity.h"
+#include "later/LaterArticleActivity.h"
 #include "later/LaterReadingActivity.h"
+#include "later/LaterReadingProgress.h"
 #include "library/LibraryListActivity.h"
 #include "network/CrossPointWebServerActivity.h"
 #include "network/UsbDriveActivity.h"
@@ -84,7 +88,7 @@ void ActivityManager::renderTaskLoop() {
     // Acquire the lock before reading currentActivity to avoid a TOCTOU race
     // where the main task deletes the activity between the null-check and render().
     RenderLock lock;
-    if (currentActivity) {
+    if (currentActivity && !laterActivityEntering.load(std::memory_order_acquire)) {
       HalPowerManager::Lock powerLock;  // Ensure we don't go into low-power mode while rendering
       // Night mode is a global output polarity applied to every activity.
       // The sleep screen forces normal polarity itself (SleepActivity).
@@ -118,6 +122,31 @@ void ActivityManager::loop() {
 #endif
   if (mappedInput.consumeSuppressedRelease()) return;
 
+  if (retryLaterPending && !currentActivity && pendingAction == PendingAction::None) {
+    if (retryLaterNeedsDisplay) {
+      RenderLock lock;
+      renderer.clearScreen();
+      const int line = renderer.getLineHeight(SMALL_FONT_ID);
+      const int center = renderer.getScreenHeight() / 2;
+      renderer.drawCenteredText(SMALL_FONT_ID, center - line, tr(STR_MEMORY_ERROR));
+      renderer.drawCenteredText(SMALL_FONT_ID, center + line, tr(STR_RETRY));
+      renderer.displayBuffer();
+      retryLaterNeedsDisplay = false;
+    }
+    using Button = MappedInputManager::Button;
+    if (mappedInput.wasReleased(Button::Back) || mappedInput.wasReleased(Button::Confirm) ||
+        mappedInput.wasReleased(Button::Up) || mappedInput.wasReleased(Button::Down) ||
+        mappedInput.wasScreenTouchReleased()) {
+      if (goToLaterReading(retryLaterArticleId, false, retryLaterReaderFailure)) {
+        retryLaterPending = false;
+        retryLaterArticleId.clear();
+      } else {
+        retryLaterNeedsDisplay = true;
+      }
+    }
+    return;
+  }
+
   if (currentActivity && currentActivity->requiresExclusiveStorageLoop()) {
     currentActivity->loop();
     // An exclusive-storage activity must restart rather than navigate away:
@@ -131,6 +160,18 @@ void ActivityManager::loop() {
 
   // Radio shutdown can defer a screen change after the outgoing activity has released its resources.
   if (currentActivity && pendingAction == PendingAction::None) {
+    if (allowsX3HomeGesture() && mappedInput.consumeX3HomeLongPress()) {
+      // Allocate before scheduling: unlike goToLaterReading's reader recovery,
+      // an allocation failure here must leave the current activity untouched.
+      // Recreate even when already in the library so an open tab or dialog
+      // returns to the library's initial screen.
+      auto activity = makeUniqueNoThrow<LaterReadingActivity>(renderer, mappedInput, false);
+      if (activity)
+        replaceActivity(std::move(activity));
+      else
+        LOG_ERR("ACT", "OOM: later reading home gesture");
+      return;
+    }
     if (!currentActivity->isHomeActivity() && mappedInput.wasHomeGesture()) {
       if (currentActivity->handleHomeGesture()) {
         return;
@@ -160,7 +201,11 @@ void ActivityManager::loop() {
     }
 
     // Note: do not hold a lock here, the loop() method must be responsible for acquire one if needed
+    // A replay edge must survive skipped main-loop passes and nested input
+    // updates. Acknowledge only the edge actually offered to this activity.
+    const uint32_t replayToken = mappedInput.x3HomeReplayToken();
     currentActivity->loop();
+    mappedInput.acknowledgeX3HomeReplay(replayToken);
   }
 
   while (pendingAction != PendingAction::None) {
@@ -180,6 +225,7 @@ void ActivityManager::loop() {
         continue;
       }
 
+      mappedInput.cancelX3HomeGestureOwner();
       ++screenVisit;
       ActivityResult pendingResult = std::move(currentActivity->result);
 
@@ -188,6 +234,20 @@ void ActivityManager::loop() {
       exitActivity(lock);
       pendingAction = PendingAction::None;
 
+      if (pendingLaterAfterExit) {
+        pendingLaterAfterExit = false;
+        auto articleId = std::move(pendingLaterArticleId);
+        pendingLaterArticleId.clear();
+        const bool failed = pendingLaterReaderFailure;
+        pendingLaterReaderFailure = false;
+        while (!stackActivities.empty()) {
+          stackActivities.back()->onExit();
+          stackActivities.pop_back();
+        }
+        lock.unlock();
+        if (!goToLaterReading(articleId, false, failed)) deferLaterRetry(articleId, failed);
+        continue;
+      }
       if (stackActivities.empty()) {
         LOG_DBG("ACT", "No more activities on stack, going home");
         lock.unlock();  // goHome may acquire its own lock
@@ -197,6 +257,9 @@ void ActivityManager::loop() {
       } else {
         currentActivity = std::move(stackActivities.back());
         stackActivities.pop_back();
+        // A result handler can start a blocking input pump before main() gets
+        // another turn to update the gesture policy.
+        if (!allowsX3HomeGesture()) mappedInput.setX3HomeGestureEnabled(false);
         LOG_DBG("ACT", "Popped from activity stack, new size = %zu", stackActivities.size());
         // Handle result if necessary
         if (currentActivity->resultHandler) {
@@ -238,12 +301,22 @@ void ActivityManager::loop() {
         HeaderBackTapTarget::clear();
         LOG_DBG("ACT", "Pushed to activity stack, new size = %zu", stackActivities.size());
       }
+      mappedInput.cancelX3HomeGestureOwner();
       ++screenVisit;
       pendingAction = PendingAction::None;
       currentActivity = std::move(pendingActivity);
+      // onEnter may run a synchronous transfer that samples input itself.
+      if (!allowsX3HomeGesture()) mappedInput.setX3HomeGestureEnabled(false);
+      const bool enteringLater = currentActivity->name == "LaterReading" || currentActivity->name == "LaterArticle" ||
+                                 currentActivity->isReaderActivity();
+      if (enteringLater) laterActivityEntering.store(true, std::memory_order_release);
 
       lock.unlock();  // onEnter may acquire its own lock
       currentActivity->onEnter();
+      if (enteringLater) {
+        laterActivityEntering.store(false, std::memory_order_release);
+        requestUpdate();
+      }
 
       // onEnter may request another pending action, we will handle it in the next loop iteration
       continue;
@@ -271,6 +344,13 @@ void ActivityManager::exitActivity(const RenderLock& lock) {
 }
 
 void ActivityManager::replaceActivity(std::unique_ptr<Activity>&& newActivity) {
+  mappedInput.cancelX3HomeGestureOwner();
+  retryLaterPending = false;
+  retryLaterArticleId.clear();
+  retryLaterNeedsDisplay = false;
+  pendingLaterArticleId.clear();
+  pendingLaterReaderFailure = false;
+  pendingLaterAfterExit = false;
   mappedInput.resetHomeButtonInput();
   // Note: no lock here, this is usually called by loop() and we may run into deadlock
   if (currentActivity) {
@@ -280,8 +360,17 @@ void ActivityManager::replaceActivity(std::unique_ptr<Activity>&& newActivity) {
     pendingAction = PendingAction::Replace;
   } else {
     // No current activity, safe to launch immediately
-    currentActivity = std::move(newActivity);
+    const bool enteringReader = newActivity->isReaderActivity();
+    if (enteringReader) laterActivityEntering.store(true, std::memory_order_release);
+    {
+      RenderLock lock;
+      currentActivity = std::move(newActivity);
+    }
     currentActivity->onEnter();
+    if (enteringReader) {
+      laterActivityEntering.store(false, std::memory_order_release);
+      requestUpdate();
+    }
   }
 }
 
@@ -325,14 +414,56 @@ void ActivityManager::goToLibrary() {
   replaceActivity(std::move(activity));
 }
 
-void ActivityManager::goToLaterReading(const std::string_view articleId, const bool cleanInitialRefresh) {
+bool ActivityManager::switchStandaloneArticle(std::string target, std::string previous, int8_t english, int8_t ruby) {
+  later::ArticleSummary article;
+  article.id = later::parseArticlePath(previous).id;
+  const auto split = previous.rfind("/articles/");
+  if (article.id.empty() || split == std::string::npos) return false;
+  const auto json = previous.substr(0, split + 10) + article.id + ".json";
+  auto activity = makeUniqueNoThrow<LaterArticleActivity>(renderer, mappedInput, std::move(article), json, false);
+  if (!activity) return false;
+  activity->setPreparedSwitch(std::move(target), std::move(previous), english, ruby);
+  replaceActivity(std::move(activity));
+  return true;
+}
+
+void ActivityManager::deferLaterRetry(const std::string_view articleId, const bool readerOpenFailed) {
+  retryLaterArticleId.assign(articleId);
+  retryLaterReaderFailure = readerOpenFailed;
+  retryLaterPending = true;
+  retryLaterNeedsDisplay = true;
+}
+
+void ActivityManager::returnFromStandaloneArticle(const std::string_view articleId, const bool readerOpenFailed) {
+  pendingLaterArticleId.assign(articleId);
+  pendingLaterReaderFailure = readerOpenFailed;
+  pendingLaterAfterExit = true;
+  popActivity();
+}
+
+bool ActivityManager::goToLaterReading(const std::string_view articleId, const bool cleanInitialRefresh,
+                                       const bool readerOpenFailed) {
   auto activity = makeUniqueNoThrow<LaterReadingActivity>(renderer, mappedInput, cleanInitialRefresh);
   if (!activity) {
     LOG_ERR("ACT", "OOM: later reading activity");
-    return;
+    if (gpio.deviceIsX3()) {
+      if (currentActivity)
+        returnFromStandaloneArticle(articleId, readerOpenFailed);
+      else
+        deferLaterRetry(articleId, readerOpenFailed);
+    }
+    return false;
   }
   if (!articleId.empty()) activity->resumeAt(articleId);
+  if (readerOpenFailed) activity->reportReaderOpenFailure();
+  const bool launchingDirectly = !currentActivity;
+  if (launchingDirectly) laterActivityEntering.store(true, std::memory_order_release);
   replaceActivity(std::move(activity));
+  if (launchingDirectly) {
+    laterActivityEntering.store(false, std::memory_order_release);
+    requestUpdate();
+  }
+  return true;
 }
 
 void ActivityManager::goToBrowser() {
@@ -365,9 +496,12 @@ void ActivityManager::goToReader(std::string path, const bool allowFastInitialRe
     return;
   }
 
+  const std::string laterId = gpio.deviceIsX3() ? std::string(later::parseArticlePath(path).id) : std::string();
   auto activity = ReaderActivity::create(renderer, mappedInput, std::move(path), allowFastInitialRefresh);
   if (activity) {
     replaceActivity(std::move(activity));
+  } else if (!laterId.empty()) {
+    if (!goToLaterReading(laterId, false, true) && !currentActivity) deferLaterRetry(laterId, true);
   }
 }
 
@@ -386,6 +520,15 @@ void ActivityManager::goToFullScreenMessage(std::string message, EpdFontFamily::
 }
 
 void ActivityManager::goHome(HomeMenuItem initialMenuItem, bool cleanInitialRefresh) {
+  if (gpio.deviceIsX3()) {
+    if (initialMenuItem == HomeMenuItem::OPDS_BROWSER) {
+      goToBrowser();
+    } else if (!goToLaterReading({}, cleanInitialRefresh) && !currentActivity) {
+      deferLaterRetry({}, false);
+    }
+    return;
+  }
+
   if (initialMenuItem == HomeMenuItem::NONE && currentActivity) {
     const auto& activityName = currentActivity->name;
     if (activityName == "FileBrowser") {
@@ -410,6 +553,10 @@ void ActivityManager::goHome(HomeMenuItem initialMenuItem, bool cleanInitialRefr
 void ActivityManager::goToCrashReport() { replaceActivity(std::make_unique<CrashActivity>(renderer, mappedInput)); }
 
 void ActivityManager::pushActivity(std::unique_ptr<Activity>&& activity) {
+  mappedInput.cancelX3HomeGestureOwner();
+  pendingLaterArticleId.clear();
+  pendingLaterReaderFailure = false;
+  pendingLaterAfterExit = false;
   mappedInput.resetHomeButtonInput();
   if (pendingActivity) {
     // Should never happen in practice
@@ -421,6 +568,7 @@ void ActivityManager::pushActivity(std::unique_ptr<Activity>&& activity) {
 }
 
 void ActivityManager::popActivity() {
+  mappedInput.cancelX3HomeGestureOwner();
   mappedInput.resetHomeButtonInput();
   if (pendingActivity) {
     // Should never happen in practice
@@ -434,6 +582,23 @@ bool ActivityManager::preventAutoSleep() const { return currentActivity && curre
 
 bool ActivityManager::requiresExclusiveStorageLoop() const {
   return currentActivity && currentActivity->requiresExclusiveStorageLoop();
+}
+
+bool ActivityManager::allowsX3HomeGesture() const {
+  if (!gpio.deviceIsX3() || !currentActivity || pendingAction != PendingAction::None ||
+      currentActivity->requiresExclusiveStorageLoop())
+    return false;
+  // A child file picker can belong to the firmware recovery workflow. It must
+  // return to its parent rather than discarding the recovery stack.
+  for (const auto& parent : stackActivities) {
+    if (parent && parent->name == "SdFirmwareUpdate") return false;
+  }
+  const auto& name = currentActivity->name;
+  // These activities poll input inside blocking transfers, or read raw keys for remapping.
+  return name != "ButtonRemap" && name != "CrossPointWebServer" && name != "FontDownload" &&
+         name != "OpdsBookBrowser" && name != "PluginCatalog" && name != "PluginHubInstall" &&
+         name != "CalibreConnect" && name != "KOReaderAuth" && name != "ClockSync" && name != "OtaUpdate" &&
+         name != "SdFirmwareUpdate" && name != "Boot" && name != "Sleep";
 }
 
 bool ActivityManager::isReaderActivity() const {

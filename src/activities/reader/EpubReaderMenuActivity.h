@@ -33,7 +33,11 @@ class EpubReaderMenuActivity final : public UiListActivity {
     DICTIONARY,
     TOGGLE_LATER_RUBY,
     TOGGLE_LATER_TRANSLATION,
-    LATER_TRANSLATION_LANGUAGE
+    OPEN_LATER_TRANSLATION,
+    OPEN_LATER_VOCABULARY,
+    OPEN_LATER_GRAMMAR,
+    LATER_TRANSLATION_LANGUAGE,
+    TOGGLE_LATER_FAVORITE
   };
 
   struct MenuItem {
@@ -43,13 +47,15 @@ class EpubReaderMenuActivity final : public UiListActivity {
 
   static void toggleBluetooth();
   static void buildMenuItems(std::vector<MenuItem>& items, bool hasFootnotes, bool hasBookmarks, bool hasClippings,
-                             bool isLaterBody = false, bool isLaterTranslation = false);
+                             bool isLaterBody = false, bool isLaterTranslation = false, bool isLaterVocabulary = false,
+                             bool isLaterGrammar = false);
 
   explicit EpubReaderMenuActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const std::string& title,
                                   const int currentPage, const int totalPages, const int bookProgressPercent,
                                   const uint8_t currentOrientation, const bool hasFootnotes, bool hasBookmarks,
                                   bool hasClippings, MenuAction& selectedAction, bool isLaterBody, bool rubyShown,
-                                  bool isLaterTranslation);
+                                  bool isLaterTranslation, bool isLaterVocabulary, bool isLaterGrammar,
+                                  std::string laterArticleId = {});
 
   void onEnter() override;
   void onExit() override;
@@ -62,7 +68,7 @@ class EpubReaderMenuActivity final : public UiListActivity {
   // fixed-capacity array avoids any heap allocation for the row list. Labels
   // are set once in the constructor (buildMenuRowItems()); buildScreen()
   // only refreshes rows whose values reflect live state.
-  static constexpr size_t MAX_MENU_ITEMS = 23;
+  static constexpr size_t MAX_MENU_ITEMS = 32;
   freeink::ui::ListItem menuRowItems[MAX_MENU_ITEMS]{};
   void buildMenuRowItems();
 
@@ -83,8 +89,10 @@ class EpubReaderMenuActivity final : public UiListActivity {
   std::vector<MenuItem> menuItems;
   MenuAction& selectedAction;
   const bool rubyShown;
-  const bool isLaterTranslation;
-
+  const bool isLaterBody;
+  const std::string laterArticleId;
+  bool laterLanguageSelected = false;
+  int8_t previousLaterEnglish = -1;
   OptionPopup optionPopup;
   std::string title = "Reader Menu";
   uint8_t pendingOrientation = 0;

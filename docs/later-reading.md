@@ -23,7 +23,10 @@ the firmware's wolfSSL HTTPS client with keep-alive session reuse and redirects
 disabled (matching the rest of the firmware, wolfSSL has no system CA bundle
 wired up).
 
-## Local data and offline behavior
+- On X3, the firmware starts on the Later Reading home/list rather than the
+  legacy cover-and-menu home. Returning with Back from Settings and other
+  top-level menus also returns to this Later Reading home. The legacy cover
+  home remains available on other supported devices.
 
 - Current data lives under `/later-reading/generations/<generation>/`.
 - A sync downloads and validates a complete new generation before replacing
@@ -31,7 +34,10 @@ wired up).
   the pointer and settings and restores validated `.bak` files. This is not a
   guarantee of power-loss atomicity on FAT. An uncertain pointer write leaves
   both generations in place. Old generations are not automatically deleted;
-  allow space for each sync. A valid current pointer takes precedence over a bad backup.
+  allow space for each sync. A validated backup takes precedence when both pointer
+  files exist, because publication may have been interrupted. If the backup cannot
+  be read but the current pointer is valid, articles remain readable and both files
+  are preserved; synchronization stays blocked until the backup is resolved.
 - `/later-reading-sync.log` is overwritten when a sync starts. Every line has
   a UTC timestamp to millisecond precision when the device clock is trusted,
   or an uptime-millisecond marker when wall-clock time is unavailable. It records
@@ -61,7 +67,7 @@ screen left/right side buttons to cycle through the five top tabs. On the X3's
 physical left-side key, short press moves left; the physical right-side key
 moves right, with wraparound. Holding either key instead runs its configurable
 action (Settings → Controls → Side buttons): left defaults to Favorites, right
-defaults to the Sync confirmation. Bottom buttons retain their previous list
+opens the Sync page (holding again starts the check). Bottom buttons retain their previous list
 navigation. A side-key short press is handled on release, so a long press never
 switches tabs first. Up/Down move within the list; Confirm opens a row. Back
 on a list returns to the tab band. Back again from the Recent tab stays on Later
@@ -70,25 +76,33 @@ the next page from the first row; the final page keeps the same row heights.
 The bottom bar shows the current count (not unread count), page and battery.
 No time or source date is shown. A short list leaves unused slots empty.
 
+On X3, hold the first physical bottom button for about 800 ms to return to the
+Later Reading home screen. This gesture uses the physical button regardless of
+remapping and replaces that button's ordinary hold or repeat action; its short
+press is delivered after release. The shortcut is temporarily unavailable during
+USB drive mode, button remapping, firmware updates and network or catalog screens
+that own a transfer or require a restart on exit. Those screens keep their normal
+Back behavior; finish or cancel their operation before using the shortcut.
+
 - Recent: up to ten articles by source date. When returning from an older article, its row can replace the tenth entry for navigation.
 - Categories: the first row shows all articles. Other rows open individual categories.
 - Favorites: sorted by order of addition. Add or remove favorites in article details; the star tab icon has no text label and includes the current sort direction.
-- Sync: the refresh tab icon has no text label. Switching tabs never starts Wi-Fi. Confirm on Sync opens a prompt with No selected. Only Yes starts Wi-Fi.
+- Sync: the refresh tab shows the repository, branch, saved article count and last Wi-Fi name. Select **Check for updates** to start the Wi-Fi connection and sync directly, without a confirmation prompt. Switching to this tab alone does not start Wi-Fi.
 
 Confirm on Recent, Categories, or Favorites advances to the next tab. On the
-Sync tab, Confirm opens the sync prompt; hold Confirm to focus the menu tab.
+Sync tab, Confirm starts the check; hold Confirm to focus the menu tab.
 Use Down and Confirm to open a menu item. The X3 menu provides files, library,
 and settings; it does not navigate away to the previous Home screen. On touch
 devices, the menu icon still opens the previous Home screen.
-The left/right hold settings allow Do nothing, Favorites, Sync confirmation,
-or Menu independently. Opening Sync confirmation does not start Wi-Fi until
-Yes is selected.
+The left/right hold settings allow Do nothing, Favorites, Sync, or Menu
+independently. A first Sync hold opens the page; holding again starts the check.
 Recent indicator and compact star-arrow icon show the direction. Select the translation language in the reader menu
 or More panel.
 
-On X3, opening an article goes directly to its body. Back from that reader
-opens the article controls for translation, vocabulary, grammar and favorites;
-Back again returns to the list. The article views use separate
+On X3, opening an article goes directly to its body. The reader menu and More
+panel provide navigation between the body, translation, vocabulary and grammar,
+as well as a favorite toggle. Back from the reader returns to the article list,
+including after resuming a reader from sleep. The article views use separate
 on-demand EPUBs. The body EPUB omits `<rt>` furigana while the toggle is off;
 turning it on generates/opens a separate body EPUB with `<rt>`. Translations,
 vocabulary, and grammar are not embedded in the body EPUB. In the reader menu,

@@ -17,3 +17,24 @@ TEST(BlePageTurnerNoRadioTest, NothingStartsAndEveryCallAnswers) {
   EXPECT_FALSE(st.compiledIn);
   EXPECT_FALSE(st.running || st.starting || st.stopping);
 }
+
+TEST(BlePageTurnerNoRadioTest, SavedEnabledConfigStaysInertInReader) {
+  bleturner::detail::resetForTests();
+  bleturner::Config cfg{};
+  cfg.enabled = 1;
+  snprintf(cfg.peerAddr, sizeof(cfg.peerAddr), "aa:bb:cc:dd:ee:ff");
+  bleturner::Host host{};
+  host.heap = [] { return bleturner::Heap{60000, 30000}; };
+  host.yieldForRadio = [] { return true; };
+  bleturner::begin(host, cfg);
+
+  bleturner::Scene scene{};
+  scene.where = bleturner::Where::Reader;
+  scene.visit = 1;
+  scene.pageShown = true;
+  EXPECT_FALSE(bleturner::tick(scene));
+  EXPECT_FALSE(bleturner::holdsHeap());
+  EXPECT_EQ(bleturner::beforeChapterBuild(), bleturner::BuildRelease::NotHeld);
+  EXPECT_EQ(bleturner::linkNote(), bleturner::LinkNote::None);
+  EXPECT_EQ(bleturner::why(), bleturner::Why::Off);
+}

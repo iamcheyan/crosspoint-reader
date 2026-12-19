@@ -17,6 +17,8 @@ namespace fui = freeink::ui;
 void MappedInputManager::update(const bool deferHomeButtonAction) const {
   remoteInput.reset();
   gpio.update();
+  x3HomeGesture.update(gpio.isPressed(HalGPIO::BTN_BACK), x3HomeGestureEnabled && gpio.deviceIsX3(), millis(),
+                       !deferHomeButtonAction);
   const bool powerHeld = gpio.isPressed(HalGPIO::BTN_POWER);
   const bool powerReleased = gpio.wasReleased(HalGPIO::BTN_POWER);
   const bool sharedConfirmRelease =
@@ -180,22 +182,32 @@ MappedInputManager::Button MappedInputManager::mapScreenDirection(const Button b
   return directions[orientation][direction];
 }
 
+bool MappedInputManager::readPhysicalButton(const uint8_t button, bool (HalGPIO::*fn)(uint8_t) const) const {
+  if (button == HalGPIO::BTN_BACK && x3HomeGesture.suppressesRawKey()) {
+    if (fn == &HalGPIO::wasPressed) return x3HomeGesture.wasPressed();
+    if (fn == &HalGPIO::wasReleased) return x3HomeGesture.wasReleased();
+    if (fn == &HalGPIO::isPressed) return x3HomeGesture.isPressed();
+    return false;
+  }
+  return (gpio.*fn)(button);
+}
+
 bool MappedInputManager::mapButton(const Button button, bool (HalGPIO::*fn)(uint8_t) const) const {
   const auto sideLayout = SETTINGS.sideButtonLayout;
 
   switch (button) {
     case Button::Back:
       // Logical Back maps to user-configured front button.
-      return (gpio.*fn)(SETTINGS.frontButtonBack);
+      return readPhysicalButton(SETTINGS.frontButtonBack, fn);
     case Button::Confirm:
       // Logical Confirm maps to user-configured front button.
-      return (gpio.*fn)(SETTINGS.frontButtonConfirm);
+      return readPhysicalButton(SETTINGS.frontButtonConfirm, fn);
     case Button::Left:
       // Logical Left maps to user-configured front button.
-      return (gpio.*fn)(SETTINGS.frontButtonLeft);
+      return readPhysicalButton(SETTINGS.frontButtonLeft, fn);
     case Button::Right:
       // Logical Right maps to user-configured front button.
-      return (gpio.*fn)(SETTINGS.frontButtonRight);
+      return readPhysicalButton(SETTINGS.frontButtonRight, fn);
     case Button::Up:
       // Side buttons remain fixed for Up/Down.
       return (gpio.*fn)(HalGPIO::BTN_UP);
@@ -491,7 +503,7 @@ bool MappedInputManager::wasReleased(const Button button) const {
 bool MappedInputManager::wasLongPressed(const Button button, const unsigned long thresholdMs) const {
   if (!isPressed(button)) return false;
   const uint16_t bit = 1u << static_cast<uint8_t>(button);
-  if ((longPressFiredButtons & bit) != 0 || getHeldTime() < thresholdMs) return false;
+  if ((longPressFiredButtons & bit) != 0 || getHeldTime(button) < thresholdMs) return false;
   longPressFiredButtons |= bit;
   suppressNextRelease(button);
   if (mapButton(button, &HalGPIO::isCapacitivePagePressed)) {
@@ -504,14 +516,41 @@ void MappedInputManager::suppressNextRelease(const Button button) const {
   suppressedReleaseButtons |= 1u << static_cast<uint8_t>(button);
 }
 
+bool MappedInputManager::x3ReplayTargets(const Button button) const {
+  switch (button) {
+    case Button::Back:
+      return SETTINGS.frontButtonBack == HalGPIO::BTN_BACK;
+    case Button::Confirm:
+      return SETTINGS.frontButtonConfirm == HalGPIO::BTN_BACK;
+    case Button::Left:
+      return SETTINGS.frontButtonLeft == HalGPIO::BTN_BACK;
+    case Button::Right:
+      return SETTINGS.frontButtonRight == HalGPIO::BTN_BACK;
+    case Button::NavNext:
+      return x3ReplayTargets(isNavDirectionSwapped() ? Button::Left : Button::Right);
+    case Button::NavPrevious:
+      return x3ReplayTargets(isNavDirectionSwapped() ? Button::Right : Button::Left);
+    case Button::ScreenLeft:
+    case Button::ScreenRight:
+    case Button::ScreenUp:
+    case Button::ScreenDown:
+      return x3ReplayTargets(mapScreenDirection(button));
+    default:
+      return false;
+  }
+}
+
 bool MappedInputManager::consumeSuppressedRelease() const {
   uint16_t released = 0;
+  bool consumedReplay = false;
   for (uint8_t value = 0; value <= static_cast<uint8_t>(Button::ScreenDown); ++value) {
     const uint16_t bit = 1u << value;
     if ((suppressedReleaseButtons & bit) != 0 && mapButton(static_cast<Button>(value), &HalGPIO::wasReleased)) {
       released |= bit;
+      if (x3HomeGesture.wasReleased() && x3ReplayTargets(static_cast<Button>(value))) consumedReplay = true;
     }
   }
+  if (consumedReplay) x3HomeGesture.acknowledgeReplay(x3HomeGesture.replayToken());
   suppressedReleaseButtons &= ~released;
   return released != 0;
 }
@@ -527,6 +566,13 @@ unsigned long MappedInputManager::getHeldTime() const {
   }
   touchHeldOverrideValid = false;
   return gpio.getHeldTime();
+}
+
+unsigned long MappedInputManager::getHeldTime(const Button button) const {
+  if (!hasRemoteClick() && homeAction == HomeButtonAction::Ignore && x3HomeGesture.isReplayFrame() &&
+      x3ReplayTargets(button))
+    return x3HomeGesture.wasPressed() ? 0 : x3HomeGesture.replayHeldMs();
+  return getHeldTime();
 }
 
 MappedInputManager::Labels MappedInputManager::mapLabels(const char* back, const char* confirm, const char* previous,
@@ -586,7 +632,7 @@ std::array<uint8_t, 4> MappedInputManager::frontButtonsInPhysicalOrder() {
 int MappedInputManager::getPressedFrontButton() const {
   // Scan the raw front buttons in hardware order.
   // This bypasses remapping so the remap activity can capture physical presses.
-  if (gpio.wasPressed(HalGPIO::BTN_BACK)) {
+  if (readPhysicalButton(HalGPIO::BTN_BACK, &HalGPIO::wasPressed)) {
     return HalGPIO::BTN_BACK;
   }
   if (gpio.wasPressed(HalGPIO::BTN_CONFIRM)) {

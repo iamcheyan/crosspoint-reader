@@ -15,7 +15,7 @@ void loadArticlePreview(const std::string& epubPath, std::string& title, std::st
 // temporary file atomically replaces destPath; failure leaves it unchanged.
 bool buildArticleEpub(const std::string& jsonPath, const std::string& destPath, ArticleView view, bool showRuby,
                       const std::string& languageCode, std::string& error);
-std::string articleEpubPath(const std::string& jsonPath, const ArticleSummary& article, ArticleView view,
-                            bool showRuby, std::string_view languageCode);
+std::string articleEpubPath(const std::string& jsonPath, const ArticleSummary& article, ArticleView view, bool showRuby,
+                            std::string_view languageCode);
 
 }  // namespace later

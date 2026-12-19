@@ -7,13 +7,9 @@
 namespace later {
 namespace {
 
-bool isRepoChar(const unsigned char c) {
-  return std::isalnum(c) || c == '-' || c == '_' || c == '.';
-}
+bool isRepoChar(const unsigned char c) { return std::isalnum(c) || c == '-' || c == '_' || c == '.'; }
 
-bool isRefChar(const unsigned char c) {
-  return std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '/';
-}
+bool isRefChar(const unsigned char c) { return std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '/'; }
 
 std::string_view trim(std::string_view value) {
   while (!value.empty() && std::isspace(static_cast<unsigned char>(value.front()))) value.remove_prefix(1);
@@ -22,8 +18,8 @@ std::string_view trim(std::string_view value) {
 }
 
 std::string unquote(std::string_view value) {
-  if (value.size() >= 2 && ((value.front() == '"' && value.back() == '"') ||
-                            (value.front() == '\'' && value.back() == '\''))) {
+  if (value.size() >= 2 &&
+      ((value.front() == '"' && value.back() == '"') || (value.front() == '\'' && value.back() == '\''))) {
     value.remove_prefix(1);
     value.remove_suffix(1);
   }
@@ -115,15 +111,15 @@ bool parseRepoConfig(std::string_view env, RepoConfig& out, std::string& error) 
 
 bool isSafeId(std::string_view id) {
   if (id.empty() || id.size() > kMaxIdBytes || id.front() == '.' || id.back() == '.') return false;
-  return std::all_of(id.begin(), id.end(), [](const unsigned char c) {
-    return std::isalnum(c) || c == '-' || c == '_';
-  });
+  return std::all_of(id.begin(), id.end(),
+                     [](const unsigned char c) { return std::isalnum(c) || c == '-' || c == '_'; });
 }
 
 bool isValidArticlePath(std::string_view path, std::string& id) {
   constexpr std::string_view prefix = "articles/";
   constexpr std::string_view suffix = ".json";
-  if (!path.starts_with(prefix) || !path.ends_with(suffix) || path.size() <= prefix.size() + suffix.size()) return false;
+  if (!path.starts_with(prefix) || !path.ends_with(suffix) || path.size() <= prefix.size() + suffix.size())
+    return false;
   const std::string_view slug = path.substr(prefix.size(), path.size() - prefix.size() - suffix.size());
   if (slug == "index" || !isSafeId(slug)) return false;
   id = slug;
@@ -155,8 +151,7 @@ std::vector<size_t> filterArticleIndexes(const std::vector<ArticleSummary>& arti
     const auto& article = articles[i];
     if (!resumeId.empty() && article.id == resumeId) resumeIndex = i;
     if (!category.empty() && category != "all" && article.category != category) continue;
-    if (filter == Filter::Favorites &&
-        std::find(favorites.begin(), favorites.end(), article.id) == favorites.end()) {
+    if (filter == Filter::Favorites && std::find(favorites.begin(), favorites.end(), article.id) == favorites.end()) {
       continue;
     }
     indexes.push_back(i);

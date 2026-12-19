@@ -510,7 +510,7 @@ void OpdsBookBrowserActivity::navigateToEntry(const OpdsEntry& entry) {
 }
 
 void OpdsBookBrowserActivity::navigateBack() {
-  if (navigationHistory.empty() || mappedInput.getHeldTime() >= GO_HOME_MS) {
+  if (navigationHistory.empty() || mappedInput.getHeldTime(MappedInputManager::Button::Back) >= GO_HOME_MS) {
     onGoHome();
     return;
   }

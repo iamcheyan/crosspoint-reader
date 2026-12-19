@@ -1186,6 +1186,16 @@ void WifiSelectionActivity::onComplete(const bool connected) {
                                                      SETTINGS.readerFontExplicit)) {
       auto download = makeUniqueNoThrow<FontDownloadActivity>(renderer, mappedInput, family);
       if (download) {
+        {
+          // Release scan lists and credentials before pushing FontDownloadActivity
+          // (onComplete never returns to the Wi-Fi list UI).
+          RenderLock lock(*this);
+          std::vector<WifiNetworkInfo>().swap(networks);
+          std::vector<std::string>().swap(networkStatuses);
+          std::vector<freeink::ui::ListItem>().swap(networkRowItems);
+          std::vector<WifiEnvCredentials>().swap(envCredentials);
+          std::vector<std::string>().swap(autoAttemptedSsids);
+        }
         allowAutomaticCjkFontDownload = false;
         startActivityForResult(std::move(download), [this, connected, family](const ActivityResult& result) {
           if (!result.isCancelled && std::strcmp(SETTINGS.sdFontFamilyName, family) == 0) {

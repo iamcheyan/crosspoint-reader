@@ -1,12 +1,12 @@
 #pragma once
 
 #include <Arduino.h>
+#include <fcntl.h>
 
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
-#include <fcntl.h>
 #include <iterator>
 #include <string>
 #include <vector>
@@ -57,7 +57,9 @@ class HalFile {
   bool isOpen() const { return file != nullptr; }
   bool isDirectory() const { return directory; }
   size_t write(const void* data, size_t size) { return file ? std::fwrite(data, 1, size, file) : 0; }
-  void flush() { if (file) std::fflush(file); }
+  void flush() {
+    if (file) std::fflush(file);
+  }
   int read(void* data, size_t size) { return file ? std::fread(data, 1, size, file) : 0; }
   bool close() {
     if (file) {
@@ -181,6 +183,23 @@ class HalStorage {
     if (const char* fail = std::getenv("FAIL_REPLACE"); fail && std::string(dest).ends_with(fail)) return false;
     auto from = laterTestPath(temp);
     auto to = laterTestPath(dest);
+    // Opt in to the SDCardManager publication sequence and simulated power loss.
+    if (const char* stage = std::getenv("LATER_REPLACE_INTERRUPT")) {
+      const auto backup = std::filesystem::path(to.string() + ".bak");
+      if (std::filesystem::exists(backup)) return false;
+      if (std::string(stage) == "before-backup") return false;
+      const bool previous = std::filesystem::exists(to);
+      if (previous) {
+        std::filesystem::rename(to, backup, ec);
+        if (ec) return false;
+      }
+      if (std::string(stage) == "after-backup") return false;
+      std::filesystem::rename(from, to, ec);
+      if (ec) return false;
+      if (std::string(stage) == "after-replace") return false;
+      if (previous) std::filesystem::remove(backup, ec);
+      return !ec;
+    }
     std::filesystem::remove(to, ec);
     ec.clear();
     std::filesystem::rename(from, to, ec);

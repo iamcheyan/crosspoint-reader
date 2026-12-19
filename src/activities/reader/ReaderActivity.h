@@ -15,6 +15,8 @@ class ReaderActivity : public Activity {
  protected:
   std::string bookPath;
   bool returnToArticle = false;
+  bool reportRestoredViewFailure = false;
+  bool reportRestoreSettingsFailure = false;
   void leaveReader();
   int pagesUntilFullRefresh = 0;
   bool forcedRefreshPending = false;
@@ -34,6 +36,7 @@ class ReaderActivity : public Activity {
   // Called when loadBook() failed. Return true to keep the activity alive
   // (e.g. showing a dialog); false finishes it (the default).
   virtual bool handleLoadFailure() { return false; }
+  virtual void onSuccessfulLoad() {}
   virtual std::string getBookTitle() const = 0;
   virtual std::string getBookAuthor() const { return ""; }
   virtual std::string getBookThumbBmpPath() const { return ""; }
@@ -76,6 +79,10 @@ class ReaderActivity : public Activity {
  public:
   ~ReaderActivity() override = default;
   void setArticleParent() { returnToArticle = true; }
+  void setRestoredViewFailure(bool settingsFailure) {
+    reportRestoredViewFailure = true;
+    reportRestoreSettingsFailure = settingsFailure;
+  }
 
   static std::unique_ptr<ReaderActivity> create(GfxRenderer& renderer, MappedInputManager& mappedInput,
                                                 std::string path, bool allowFastInitialRefresh);

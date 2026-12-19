@@ -1,8 +1,8 @@
 # Xteink X3 test firmware
 
-This test release combines the Later Reading home-screen update with the focused-reading layout and X3 power behavior. Later Reading is the default X3 home destination; use its menu tab to open files, library, settings and the previous Home screen. Favorites and Sync use unlabeled bitmap icons. Sync still requires an explicit Yes confirmation before Wi-Fi is enabled. Waking from an open book continues to resume the reader.
+This test release combines the Later Reading home-screen update with the focused-reading layout and X3 power behavior. Later Reading is the default X3 home destination; use its menu tab to open files, library and settings. The Sync page shows the configured repository, branch, saved article count and last Wi-Fi name. Checking for updates starts Wi-Fi without an extra confirmation. While reading a Later Reading article body or translation, use the reader menu or More panel to add or remove its favorite. Waking from an open book continues to resume the reader.
 
-For fresh X3 settings, short Power turns off the reader and the inactivity timeout defaults to five minutes. Existing saved timeouts and button mappings take priority. Later Reading restores its tab, sort and row selection across deep sleep. Article reading uses the X3 status bar and monochrome text. Screens that can contain credentials or setup codes are cleared before a retained sleep frame is shown.
+For fresh X3 settings, short Power turns off the reader and the inactivity timeout defaults to five minutes. Existing saved timeouts and button mappings take priority. Later Reading restores its tab, sort and row selection across deep sleep. Article reading uses the X3 status bar and monochrome text. Screens that can contain credentials or setup codes are cleared before a retained sleep frame is shown. Bluetooth Page Turner is disabled in X3 builds to reclaim static RAM and Flash.
 
 It is provided for X3 owner testing only and has **not been flashed or accepted on physical X3 hardware**. Host Later Reading tests and the X3 default/RC builds pass. Simulator visual and button-input acceptance remain unverified.
 
