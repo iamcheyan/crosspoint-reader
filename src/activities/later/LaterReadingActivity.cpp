@@ -360,13 +360,13 @@ void LaterReadingActivity::activateIndex(const int index) {
   if (tab_ == 4 && gpio.deviceIsX3()) {
     switch (index) {
       case 0:
-        activityManager.goToFileBrowser();
+        activityManager.pushFileBrowser();
         break;
       case 1:
-        activityManager.goToLibrary();
+        activityManager.pushLibrary();
         break;
       case 2:
-        activityManager.goToSettings();
+        activityManager.pushSettings();
         break;
     }
     return;

@@ -100,7 +100,7 @@ void SettingsListActivity::openSection(const SettingsSection section) {
   });
 }
 
-void SettingsListActivity::onBackButton() { onGoHome(); }
+void SettingsListActivity::onBackButton() { finish(); }
 
 void SettingsListActivity::drawChrome() {
   const auto& metrics = UITheme::getInstance().getMetrics();

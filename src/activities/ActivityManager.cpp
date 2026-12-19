@@ -414,6 +414,23 @@ void ActivityManager::goToLibrary() {
   replaceActivity(std::move(activity));
 }
 
+void ActivityManager::pushSettings(const SettingsSection openSection) {
+  pushActivity(std::make_unique<SettingsListActivity>(renderer, mappedInput, openSection));
+}
+
+void ActivityManager::pushFileBrowser(std::string path) {
+  pushActivity(std::make_unique<FileBrowserActivity>(renderer, mappedInput, std::move(path)));
+}
+
+void ActivityManager::pushLibrary() {
+  auto activity = makeUniqueNoThrow<LibraryListActivity>(renderer, mappedInput);
+  if (!activity) {
+    LOG_ERR("ACT", "OOM: library activity");
+    return;
+  }
+  pushActivity(std::move(activity));
+}
+
 bool ActivityManager::switchStandaloneArticle(std::string target, std::string previous, int8_t english, int8_t ruby) {
   later::ArticleSummary article;
   article.id = later::parseArticlePath(previous).id;

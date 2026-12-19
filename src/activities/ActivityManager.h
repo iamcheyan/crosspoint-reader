@@ -101,6 +101,11 @@ class ActivityManager {
   void goToSettings(SettingsSection openSection = SettingsSection::End);
   void goToFileBrowser(std::string path = {});
   void goToLibrary();
+  // X3 Later Reading menu entries keep the home activity underneath so the
+  // physical left key can always return to the menu that opened the page.
+  void pushSettings(SettingsSection openSection = SettingsSection::End);
+  void pushFileBrowser(std::string path = {});
+  void pushLibrary();
   bool goToLaterReading(std::string_view articleId = {}, bool cleanInitialRefresh = false,
                         bool readerOpenFailed = false);
   void returnFromStandaloneArticle(std::string_view articleId, bool readerOpenFailed);

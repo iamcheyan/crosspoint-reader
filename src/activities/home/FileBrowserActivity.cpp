@@ -599,7 +599,7 @@ bool FileBrowserActivity::handleButtons() {
         setResult(std::move(res));
         finish();
       } else {
-        onGoHome();
+        finish();
       }
     }
     return true;
