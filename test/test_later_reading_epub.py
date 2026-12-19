@@ -11,7 +11,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-ARDUINOJSON = ROOT / ".pio/libdeps/default/ArduinoJson/src"
+ARDUINOJSON = pathlib.Path(os.environ.get("ARDUINOJSON_SRC", ROOT / ".pio/libdeps/default/ArduinoJson/src"))
 
 SAMPLE = {
     "schema_version": "1.0.0",

@@ -34,11 +34,11 @@ bool parseGithubRepo(std::string_view value, RepoConfig& out, std::string& error
     return false;
   }
   value.remove_prefix(prefix.size());
-  for (const unsigned char c : value) {
-    if (std::isspace(c) || c == '@' || c == '?' || c == '#' || c == '\\' || c == ':' || c == '%') {
-      error = "LATER_READING_REPO contains an unsafe character";
-      return false;
-    }
+  if (std::any_of(value.begin(), value.end(), [](const unsigned char c) {
+        return std::isspace(c) || c == '@' || c == '?' || c == '#' || c == '\\' || c == ':' || c == '%';
+      })) {
+    error = "LATER_READING_REPO contains an unsafe character";
+    return false;
   }
   while (value.ends_with('/')) value.remove_suffix(1);
   if (value.ends_with(".git")) value.remove_suffix(4);
@@ -77,7 +77,7 @@ std::string RepoConfig::rawBaseUrl() const {
   return "https://raw.githubusercontent.com/" + owner + "/" + repository + "/" + ref + "/";
 }
 
-std::string RepoConfig::indexPath() const { return "articles/index.json"; }
+std::string RepoConfig::indexPath() { return "articles/index.json"; }
 
 std::string RepoConfig::articleUrl(const std::string& path) const { return rawBaseUrl() + path; }
 

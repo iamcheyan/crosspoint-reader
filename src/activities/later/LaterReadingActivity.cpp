@@ -495,6 +495,7 @@ bool LaterReadingActivity::handleCustomInput() {
     }
     return true;
   }
+#if FREEINK_DEVICE_X3
   if (gpio.deviceIsX3() && !busy_) {
     if (mappedInput.wasLongPressed(Button::Up, ACTION_HOLD_MS)) {
       runLongPressAction(SETTINGS.laterReadingLeftLongPressAction);
@@ -516,9 +517,11 @@ bool LaterReadingActivity::handleCustomInput() {
       return true;
     }
   }
+#endif
   return false;
 }
 
+#if FREEINK_DEVICE_X3
 void LaterReadingActivity::runLongPressAction(const uint8_t action) {
   switch (action) {
     case CrossPointSettings::X3_LR_LONG_PRESS_FAVORITES:
@@ -539,6 +542,7 @@ void LaterReadingActivity::runLongPressAction(const uint8_t action) {
       break;
   }
 }
+#endif
 
 void LaterReadingActivity::startSync() {
   later::beginSyncLog();

@@ -42,7 +42,9 @@ class LaterReadingActivity final : public UiTabListActivity {
 
  private:
   void openArticle(int index, bool openBody);
+#if FREEINK_DEVICE_X3
   void runLongPressAction(uint8_t action);
+#endif
   void rebuildRows();
   void startSync();
   void runSync();

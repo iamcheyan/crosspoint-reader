@@ -1,5 +1,6 @@
 #include <cassert>
 #include <cstdint>
+
 #include "util/X3HomeGesture.h"
 
 int main() {

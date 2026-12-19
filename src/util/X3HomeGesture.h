@@ -129,7 +129,7 @@ class X3HomeGestureInput {
   }
 
  private:
-  void nextToken() { if (++token_ == 0) ++token_; }
+  void nextToken() { token_ = token_ == UINT32_MAX ? 1 : token_ + 1; }
   enum class Phase { None, Press, Release };
   static constexpr uint8_t QueueCapacity = 8;
   X3HomeGesture gesture_;

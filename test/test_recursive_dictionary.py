@@ -164,7 +164,7 @@ struct MappedInputManager {
   bool contactSuppressed = false;
   int touchX = 0, touchY = 0;
   bool wasReleased(Button) const { return released; }
-  unsigned long getHeldTime() const { return heldMs; }
+  unsigned long getHeldTime(Button) const { return heldMs; }
   bool wasScreenLongPress(int& x, int& y) {
     if (!longPress) return false;
     longPress = false;

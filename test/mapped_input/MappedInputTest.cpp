@@ -1,13 +1,20 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+
 #include "CrossPointSettings.h"
 #include "GfxRenderer.h"
 #include "MappedInputManager.h"
 
 using B = MappedInputManager::Button;
 static const char* current;
-#define CHECK(expr) do { if (!(expr)) { std::fprintf(stderr, "FAIL %s:%d: expected %s\n", current, __LINE__, #expr); return false; } } while (0)
+#define CHECK(expr)                                                                \
+  do {                                                                             \
+    if (!(expr)) {                                                                 \
+      std::fprintf(stderr, "FAIL %s:%d: expected %s\n", current, __LINE__, #expr); \
+      return false;                                                                \
+    }                                                                              \
+  } while (0)
 
 struct Fixture {
   HalGPIO gpio;
@@ -15,7 +22,8 @@ struct Fixture {
   MappedInputManager input{gpio, renderer};
   Fixture(int target) {
     settings = CrossPointSettings{};
-    uint8_t* roles[] = {&settings.frontButtonBack, &settings.frontButtonConfirm, &settings.frontButtonLeft, &settings.frontButtonRight};
+    uint8_t* roles[] = {&settings.frontButtonBack, &settings.frontButtonConfirm, &settings.frontButtonLeft,
+                        &settings.frontButtonRight};
     *roles[0] = static_cast<uint8_t>(target);
     *roles[target] = HalGPIO::BTN_BACK;
     fakeMillis = 0;
@@ -39,7 +47,8 @@ static bool mapping(int target) {
   CHECK(!f.input.isPressed(role));
   f.frame(250, false);
   CHECK(f.input.wasPressed(role));
-  for (int i = 0; i < 4; ++i) if (i != target) CHECK(!f.input.wasPressed(roles[i]));
+  for (int i = 0; i < 4; ++i)
+    if (i != target) CHECK(!f.input.wasPressed(roles[i]));
   CHECK(f.input.isPressed(role));
   CHECK(!f.input.wasReleased(role));
   CHECK(f.input.getHeldTime(role) == 0);
@@ -129,9 +138,27 @@ static bool swapped_alias() {
 int main() {
   int failures = 0;
   const char* names[] = {"first_to_back", "first_to_confirm", "first_to_left", "first_to_right"};
-  for (int i=0;i<4;i++) { current=names[i]; if (!mapping(i)) ++failures; else std::printf("PASS %s\n", current); }
-  struct Case { const char* name; bool (*run)(); };
-  const Case cases[] = {{"same_frame_other_release", simultaneous}, {"suppressed_other_release_keeps_replay", suppression}, {"suppressed_replay_release", suppress_replay}, {"swapped_nav_alias", swapped_alias}};
-  for (auto c : cases) { current=c.name; if (!c.run()) ++failures; else std::printf("PASS %s\n", current); }
+  for (int i = 0; i < 4; i++) {
+    current = names[i];
+    if (!mapping(i))
+      ++failures;
+    else
+      std::printf("PASS %s\n", current);
+  }
+  struct Case {
+    const char* name;
+    bool (*run)();
+  };
+  const Case cases[] = {{"same_frame_other_release", simultaneous},
+                        {"suppressed_other_release_keeps_replay", suppression},
+                        {"suppressed_replay_release", suppress_replay},
+                        {"swapped_nav_alias", swapped_alias}};
+  for (auto c : cases) {
+    current = c.name;
+    if (!c.run())
+      ++failures;
+    else
+      std::printf("PASS %s\n", current);
+  }
   return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

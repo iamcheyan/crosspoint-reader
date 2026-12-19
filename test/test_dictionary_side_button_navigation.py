@@ -34,6 +34,7 @@ struct HalGPIO {
   bool held = false;
   uint32_t heldMs = 0;
   bool hasTouch() const { return touch; }
+  bool deviceIsX3() const { return false; }
   bool wasPressed(uint8_t button) const { return pressEdge && pressed == button; }
   bool wasReleased(uint8_t button) const { return releaseEdge && pressed == button; }
   bool isPressed(uint8_t button) const { return held && pressed == button; }

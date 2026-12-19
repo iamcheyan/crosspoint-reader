@@ -20,6 +20,7 @@ namespace PluginLocations {
 std::vector<Entry> entries;
 std::vector<Entry> scanPlugins() { return entries; }
 std::string findPluginDir(const char*) { return {}; }
+bool isPluginQuarantined(const std::string& dir) { return Storage.exists((dir + "/" + INSTALL_MARKER).c_str()); }
 }  // namespace PluginLocations
 
 namespace {
@@ -51,6 +52,14 @@ void setup(const std::vector<std::string>& names, const std::string& deviceJson,
     Storage.files[dir + "/events.jsonl"] = outbox;
   }
   pluginevents::refreshSubscriptions();
+}
+
+TEST(PluginDrainBudget, QuarantinedPluginIsSkipped) {
+  setup({"a"}, manifest, line);
+  Storage.files["/plugins/a/.installing"] = "";
+  pluginevents::drain(nullptr, 4, {3, 5000});
+  EXPECT_EQ(SecureHttpClient::sends, 0u);
+  EXPECT_EQ(Storage.files["/plugins/a/events.jsonl"], line);
 }
 
 TEST(PluginDrainBudget, FailedAttemptCountsAndKeepsQueue) {

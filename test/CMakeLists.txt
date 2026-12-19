@@ -139,7 +139,9 @@ add_test(NAME FontPreview COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_D
 add_test(NAME FontCatalogBudget COMMAND ${CMAKE_COMMAND} -E env "CXX=${CMAKE_CXX_COMPILER}"
   ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_font_catalog_budget.py)
 add_test(NAME FontCatalogRows COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_font_catalog_rows.py)
+FetchContent_GetProperties(arduinojson)
 add_test(NAME LaterReadingEpub COMMAND ${CMAKE_COMMAND} -E env "CXX=${CMAKE_CXX_COMPILER}"
+  "ARDUINOJSON_SRC=${arduinojson_SOURCE_DIR}/src"
   ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_later_reading_epub.py)
 add_test(NAME FontPreviewDraw COMMAND ${CMAKE_COMMAND} -E env "CXX=${CMAKE_CXX_COMPILER}"
   ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_font_preview_draw.py)

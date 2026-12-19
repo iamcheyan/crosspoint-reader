@@ -108,7 +108,7 @@ popup_buttons = "  bool handleButtons(" + popup_source.split("  bool handleButto
     "  bool processRender(", 1
 )[0]
 popup_confirm = "  void confirmSelection()" + popup_source.split("  void confirmSelection()", 1)[1].split(
-    "  void activate(", 1
+    "  void showWithExtras(", 1
 )[0]
 popup_harness = r"""
 #include <algorithm>

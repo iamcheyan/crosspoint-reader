@@ -21,7 +21,7 @@ struct RepoConfig {
   std::string repository;
   std::string ref;
   std::string rawBaseUrl() const;
-  std::string indexPath() const;
+  static std::string indexPath();
   std::string articleUrl(const std::string& path) const;
 };
 
